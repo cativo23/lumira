@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-15
+
 ### Changed
 
 - **Lumira now declares Node 22 or later (`engines.node` is `>=22`, was `>=18`).** Node 18 and 20 are out of support, and the test tooling (vitest 5) no longer runs below Node 22.12. npm only warns when `engines` isn't met, but lumira is no longer tested on Node 18 or 20. CI now runs the tests on Node 22 and 24.
+- **The release workflow refuses a tag that doesn't match `package.json`, and CI fails when `dist/` is out of date with `src/`.** `dist/` is committed and loaded by the plugin, so a stale build would have shipped old code. Test tooling moved to vitest 5, which clears the three moderate `npm audit` findings (dev dependencies only).
 
 ## [1.23.0] - 2026-12-15
 
@@ -765,7 +768,8 @@ First stable release. API is now considered stable under SemVer.
 - GSD session IDs sanitized against path traversal
 - `execFile` used instead of `exec` to prevent shell injection (except terminal width detection where shell redirect is required with procfs-sourced paths)
 
-[Unreleased]: https://github.com/cativo23/lumira/compare/v1.23.0...HEAD
+[Unreleased]: https://github.com/cativo23/lumira/compare/v1.24.0...HEAD
+[1.24.0]: https://github.com/cativo23/lumira/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/cativo23/lumira/compare/v1.22.1...v1.23.0
 [1.22.1]: https://github.com/cativo23/lumira/compare/v1.22.0...v1.22.1
 [1.22.0]: https://github.com/cativo23/lumira/compare/v1.21.0...v1.22.0
