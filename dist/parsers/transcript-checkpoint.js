@@ -19,7 +19,6 @@ export function newParseState() {
     return {
         offset: 0,
         lineCount: 0,
-        truncated: false,
         sessionStart: null,
         compactionCount: 0,
         thinkingEffort: '',
@@ -78,7 +77,6 @@ export function serializeCheckpoint(cp) {
         tail: cp.tail,
         offset: s.offset,
         lineCount: s.lineCount,
-        truncated: s.truncated,
         sessionStart: s.sessionStart ? toStamp(s.sessionStart) : null,
         compactionCount: s.compactionCount,
         thinkingEffort: s.thinkingEffort,
@@ -116,7 +114,7 @@ function deserializeCheckpoint(raw) {
         return null;
     if (!isCount(raw.ino) || !isCount(raw.offset) || !isCount(raw.lineCount) || !isCount(raw.compactionCount))
         return null;
-    if (typeof raw.head !== 'string' || typeof raw.tail !== 'string' || typeof raw.truncated !== 'boolean')
+    if (typeof raw.head !== 'string' || typeof raw.tail !== 'string')
         return null;
     if (typeof raw.thinkingEffort !== 'string')
         return null;
@@ -125,7 +123,6 @@ function deserializeCheckpoint(raw) {
     const state = newParseState();
     state.offset = raw.offset;
     state.lineCount = raw.lineCount;
-    state.truncated = raw.truncated;
     state.compactionCount = raw.compactionCount;
     state.thinkingEffort = raw.thinkingEffort;
     if (raw.sessionStart !== null) {

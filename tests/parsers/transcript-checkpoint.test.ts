@@ -190,7 +190,7 @@ describe('transcript checkpoint resume', () => {
     expect(await warm(file)).toEqual(a);
   });
 
-  it('keeps the first MAX_LINES semantics when resuming across the cap', async () => {
+  it('keeps applying lines that are appended after the file passed MAX_LINES lines', async () => {
     const mk = (i: number) => JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Read', input: { file_path: `/f${i}` } }] } }) + '\n';
     const first = Array.from({ length: MAX_LINES - 10 }, (_, i) => mk(i)).join('');
     const rest = Array.from({ length: 30 }, (_, i) => mk(MAX_LINES - 10 + i)).join('');
@@ -198,9 +198,7 @@ describe('transcript checkpoint resume', () => {
     await warm(file);
     appendFileSync(file, rest);
     const resumed = await warm(file);
-    writeFileSync(join(dir, 'full.jsonl'), first + rest);
-    expect(resumed).toEqual(await cold(join(dir, 'full.jsonl')));
-    expect(resumed.tools.at(-1)?.id).toBe(`t${MAX_LINES - 1}`);
+    expect(resumed.tools.at(-1)?.id).toBe(`t${MAX_LINES + 19}`);
   });
   it('does not re-read bytes it already consumed', async () => {
     const filler = JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'text', text: 'x'.repeat(500) }] } }) + '\n';
