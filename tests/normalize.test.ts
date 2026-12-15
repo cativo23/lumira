@@ -527,15 +527,23 @@ describe('normalize', () => {
         expect(normalize(input).context.nearAutoCompact).toBe(true);
       });
 
-      it('should_ignore_the_env_var_for_qwen', () => {
+      it('should_keep_the_qwen_band_whatever_the_env_var_says', () => {
         vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '200000');
-        expect(normalize(qwenAt(50)).context.nearAutoCompact).toBe(false);
+        expect(normalize(qwenAt(67)).context.nearAutoCompact).toBe(true);
+        expect(normalize(qwenAt(60)).context.nearAutoCompact).toBe(false);
       });
 
-      it('should_not_throw_on_a_non_numeric_window_size', () => {
+      it('should_use_the_legacy_rule_when_the_window_size_is_not_a_number', () => {
         const input = withUsage(460_000, 92);
         (input.context_window as unknown as Record<string, unknown>).context_window_size = '1000000';
-        expect(() => normalize(input)).not.toThrow();
+        expect(normalize(input).context.nearAutoCompact).toBe(false);
+      });
+
+      it('should_fall_back_to_the_env_var_when_used_percentage_is_null', () => {
+        vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '200000');
+        const input = withUsage(160_000, 80);
+        (input.context_window as unknown as Record<string, unknown>).used_percentage = null;
+        expect(normalize(input).context.nearAutoCompact).toBe(true);
       });
     });
   });
