@@ -26,6 +26,15 @@ jobs:
       - run: npm run test:coverage
       - run: npm run lint
       - run: npm run build
+      # dist/ is committed and the plugin loads it, so a stale build ships
+      # old code. Fails when building src/ changes anything under dist/.
+      - name: dist/ is in sync with src/
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "::error::dist/ is out of date — run 'npm run build' and commit the result"
+            exit 1
+          fi
       # Bundle size guard: measures only the .js files that actually ship and
       # execute (source maps + .d.ts are excluded from the npm package via the
       # files allowlist in package.json, so they don't count). Currently ~285 KB
