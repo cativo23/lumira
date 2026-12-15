@@ -1,14 +1,36 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { getGsdInfo, parseStateMd } from '../../src/parsers/gsd.js';
+import { MAX_READ_BYTES } from '../../src/utils/bounded-read.js';
 
 // lumira mirrors GSD's own statusline (gsd-statusline.js v1.42.3) for all GSD
 // content — same STATE.md field set, same update-cache semantics, same scenes.
 // GSD is the source of truth; re-sync these tests when GSD's format changes.
 
 describe('parseStateMd', () => {
+  it('parses a CRLF STATE.md exactly like its LF twin', () => {
+    const lf = `---
+milestone: v2.0
+status: executing
+next_phases: [a, b]
+progress:
+  completed_phases: 2
+  total_phases: 5
+  percent: 40
+---
+
+Phase: 3 of 5 (auth)
+Plan: 1 of 2
+Resume file: .planning/x.md
+`;
+    const crlf = lf.replace(/\n/g, '\r\n');
+    expect(parseStateMd(crlf)).toEqual(parseStateMd(lf));
+    expect(parseStateMd(crlf).status).toBe('executing');
+  });
+
   // ── frontmatter + phase + status ──────────────────────────────────────────
   it('parses YAML frontmatter (milestone, status, name)', () => {
     const content = `---
@@ -169,6 +191,17 @@ describe('getGsdInfo', () => {
   function writeOpenGsdCache(json: string): void {
     writeFileSync(opts.openGsdCacheFile, json);
   }
+
+  it('ignores a STATE.md larger than the read cap', () => {
+    writeState(`---\nstatus: executing\n---\n${'x'.repeat(MAX_READ_BYTES)}\nPhase: 3 of 5 (auth)`);
+    expect(getGsdInfo(dir, opts)).toBeNull();
+  });
+
+  it.skipIf(process.platform === 'win32')('does not hang on a STATE.md that is a FIFO', () => {
+    mkdirSync(join(dir, '.planning'), { recursive: true });
+    execFileSync('mkfifo', [join(dir, '.planning', 'STATE.md')]);
+    expect(getGsdInfo(dir, opts)).toBeNull();
+  }, 3000);
 
   // ── signal gating ─────────────────────────────────────────────────────────
   it('returns null when there is no STATE.md ancestor and no update cache', () => {

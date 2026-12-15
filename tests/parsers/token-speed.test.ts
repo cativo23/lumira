@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { getTokenSpeed } from '../../src/parsers/token-speed.js';
@@ -45,5 +45,26 @@ describe('getTokenSpeed', () => {
     getTokenSpeed(ctx1, dir);
     // Tokens went backward — should return null, not negative speed
     expect(getTokenSpeed(ctx2, dir)).toBeNull();
+  });
+  it('keeps the speed state per session so interleaved sessions do not clobber each other', () => {
+    vi.useFakeTimers();
+    try {
+      const at = (n: number) => ({ used_percentage: 50, remaining_percentage: 50, current_usage: { output_tokens: n } });
+      getTokenSpeed(at(1000), dir, 'session-a');
+      getTokenSpeed(at(9000), dir, 'session-b');
+      vi.advanceTimersByTime(1000);
+      expect(getTokenSpeed(at(2000), dir, 'session-a')).toBe(1000);
+      expect(getTokenSpeed(at(9500), dir, 'session-b')).toBe(500);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never builds a cache path from the raw session id', () => {
+    const ctx = { used_percentage: 50, remaining_percentage: 50, current_usage: { output_tokens: 1 } };
+    getTokenSpeed(ctx, dir, '../../etc/passwd');
+    const files = readdirSync(join(dir, readdirSync(dir).find(d => d.startsWith('lumira-'))!));
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^speed-[0-9a-f]{16}\.json$/);
   });
 });

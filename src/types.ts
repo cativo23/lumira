@@ -575,7 +575,7 @@ export interface Dependencies {
   readStdin: () => Promise<RawInput>;
   parseGit: (cwd: string) => Promise<GitStatus>;
   parseTranscript: (path: string) => Promise<TranscriptData>;
-  getTokenSpeed: (contextWindow: ClaudeCodeInput['context_window']) => number | null;
+  getTokenSpeed: (contextWindow: ClaudeCodeInput['context_window'], sessionId?: string) => number | null;
   getMemoryInfo: () => MemoryInfo | null;
   getGsdInfo: (cwd: string) => GsdInfo | null;
   getMcpInfo: (cwd: string) => McpInfo | null;

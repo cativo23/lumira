@@ -18,7 +18,9 @@ const log = debug('transcript');
 // local ParseState (loaded from disk, never shared), a checkpoint is only
 // reused after the inode, the size and a hash of the head and tail of the
 // consumed bytes still match, and the todos array and taskId index are
-// persisted whole so numeric TaskUpdate ids resolve exactly as in a cold parse.
+// persisted so numeric TaskUpdate ids resolve as in a cold parse (a runaway task
+// list is trimmed oldest-first and the positional lookup is offset by the
+// count trimmed).
 // This cache stays as the first level for repeated calls within one process.
 //
 // LRU bound: long-running shells switch transcript paths across sessions, so
@@ -197,6 +199,7 @@ function applyLine(state, line) {
                 }
                 if (block.name === 'TodoWrite' && block.input?.todos && Array.isArray(block.input.todos)) {
                     const existingById = new Map(state.todos.map(t => [t.id || t.content, t]));
+                    state.droppedTodos = 0;
                     state.todos = block.input.todos
                         .filter((t) => t.content === undefined || typeof t.content === 'string')
                         .map((t) => {
@@ -228,7 +231,7 @@ function applyLine(state, line) {
                     const inp = block.input || {};
                     let index = inp.taskId && taskIdToIndex.has(String(inp.taskId)) ? taskIdToIndex.get(String(inp.taskId)) : null;
                     if (index === null && typeof inp.taskId === 'string' && /^\d+$/.test(inp.taskId)) {
-                        const n = parseInt(inp.taskId, 10) - 1;
+                        const n = parseInt(inp.taskId, 10) - 1 - state.droppedTodos;
                         if (n >= 0 && n < state.todos.length)
                             index = n;
                     }

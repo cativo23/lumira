@@ -1,8 +1,9 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import type { McpInfo, McpServerInfo } from '../types.js';
 import { debug } from '../utils/debug.js';
+import { readBoundedText } from '../utils/bounded-read.js';
 
 const log = debug('mcp');
 
@@ -11,7 +12,7 @@ export interface McpReader {
   readFileSync(path: string, encoding: 'utf8'): string;
 }
 
-const defaultReader: McpReader = { existsSync, readFileSync };
+const defaultReader: McpReader = { existsSync, readFileSync: (path) => readBoundedText(path) };
 
 /**
  * Read MCP server configurations from .mcp.json files.
@@ -42,7 +43,7 @@ export function getMcpInfo(cwd: string, reader: McpReader = defaultReader): McpI
       // `env` / `args` which often carry API tokens — never log the raw object.
       if (log.enabled && added.length > 0) log('loaded from', p, added);
     } catch (err) {
-      log('malformed JSON:', p, (err as Error).message);
+      log('unreadable or malformed:', p, (err as Error).message);
     }
   }
 

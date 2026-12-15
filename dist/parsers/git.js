@@ -3,19 +3,30 @@ import { tmpdir } from 'node:os';
 import { readTtlCache, writeTtlCache } from '../utils/cache.js';
 import { safeExec } from '../utils/exec.js';
 import { EMPTY_GIT } from '../types.js';
+import { sanitizeTermString } from '../normalize.js';
 const GIT_CACHE_TTL = 15000;
 function cacheKey(cwd) {
     return 'git-' + createHash('md5').update(cwd).digest('hex');
 }
+const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+function validCached(v) {
+    if (!v || typeof v.branch !== 'string')
+        return null;
+    for (const k of ['staged', 'modified', 'untracked']) {
+        if (!isCount(v[k]))
+            return null;
+    }
+    return { ...v, branch: sanitizeTermString(v.branch) };
+}
 export async function parseGitStatus(cwd, exec = safeExec) {
     const key = cacheKey(cwd);
-    const cached = readTtlCache(key, tmpdir(), GIT_CACHE_TTL);
+    const cached = validCached(readTtlCache(key, tmpdir(), GIT_CACHE_TTL));
     if (cached)
         return cached;
     const rawBranch = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeoutMs: 2000 });
     if (!rawBranch)
         return EMPTY_GIT;
-    const branch = rawBranch.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+    const branch = sanitizeTermString(rawBranch);
     const result = { branch, staged: 0, modified: 0, untracked: 0 };
     const status = await exec('git', ['status', '--porcelain'], { cwd, timeoutMs: 2000 });
     if (status) {

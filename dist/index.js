@@ -20,7 +20,7 @@ const defaultDeps = {
     readStdin: () => defaultReadStdin(process.stdin),
     parseGit: (cwd) => parseGitStatus(cwd),
     parseTranscript: (path) => parseTranscript(path, { diskCacheDir: join(homedir(), '.cache', 'lumira', 'transcripts') }),
-    getTokenSpeed: (ctx) => getTokenSpeed(ctx),
+    getTokenSpeed: (ctx, sessionId) => getTokenSpeed(ctx, undefined, sessionId),
     getMemoryInfo: () => getMemoryInfo(),
     getGsdInfo: (cwd) => getGsdInfo(cwd),
     getMcpInfo: (cwd) => getMcpInfo(cwd),
@@ -63,7 +63,7 @@ export async function main(overrides = {}) {
         deps.parseGit(cwd),
         wantsTranscript ? deps.parseTranscript(input.transcript_path) : Promise.resolve(EMPTY_TRANSCRIPT),
     ]);
-    const tokenSpeed = deps.getTokenSpeed(input.context_window);
+    const tokenSpeed = deps.getTokenSpeed(input.context_window, normalizedInput.sessionId);
     const memory = deps.getMemoryInfo();
     const gsd = config.gsd ? deps.getGsdInfo(cwd) : null;
     const mcp = deps.getMcpInfo(cwd);

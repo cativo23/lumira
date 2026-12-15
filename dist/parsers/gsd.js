@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { sanitizeTermString } from '../normalize.js';
 import { debug } from '../utils/debug.js';
 import { semverCompare } from '../utils/semver.js';
+import { readBoundedText } from '../utils/bounded-read.js';
 const log = debug('gsd');
 // Max directory levels to walk upward looking for .planning/STATE.md
 const STATE_WALK_MAX = 10;
@@ -11,8 +12,9 @@ const STATE_WALK_MAX = 10;
  * Parse .planning/STATE.md: YAML frontmatter + `Phase: N of M (name)` line.
  * Mirrors the format produced by the GSD CLI (get-shit-done >= 1.x).
  */
-export function parseStateMd(content) {
+export function parseStateMd(raw) {
     const state = {};
+    const content = raw.replace(/\r\n?/g, '\n');
     const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
     if (fmMatch) {
         const fmText = fmMatch[1];
@@ -207,7 +209,7 @@ function readUpdateCache(openGsdCacheFile, sharedCacheFile, legacyCacheFile) {
         if (!existsSync(file))
             continue;
         try {
-            const parsed = JSON.parse(readFileSync(file, 'utf8'));
+            const parsed = JSON.parse(readBoundedText(file));
             if (parsed.update_available) {
                 result.updateAvailable = true;
                 log('update cache:', source, file);
@@ -244,7 +246,7 @@ export function getGsdInfo(cwd, opts = {}) {
     if (stateFile) {
         log('STATE.md found:', stateFile);
         try {
-            const state = parseStateMd(readFileSync(stateFile, 'utf8'));
+            const state = parseStateMd(readBoundedText(stateFile));
             hasResume = state.resumeFile !== undefined;
             const formatted = formatState(state);
             if (formatted) {
