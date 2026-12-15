@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Lumira now declares Node 22 or later (`engines.node` is `>=22`, was `>=18`).** Node 18 and 20 are out of support, and the test tooling (vitest 5) no longer runs below Node 22.12. npm only warns when `engines` isn't met, but lumira is no longer tested on Node 18 or 20. CI now runs the tests on Linux and macOS with Node 22 and 24.
+- **Lumira now declares Node 22 or later (`engines.node` is `>=22`, was `>=18`).** Node 18 and 20 are out of support, and the test tooling (vitest 5) no longer runs below Node 22.12. npm only warns when `engines` isn't met, but lumira is no longer tested on Node 18 or 20. CI now runs the tests on Linux with Node 22 and 24 and on macOS with Node 22.
 
 ## [1.23.0] - 2026-12-15
 

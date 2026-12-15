@@ -24,6 +24,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: [22, 24]
+        exclude:
+          # GitHub gave this leg no macOS runner twice (cancelled after 15 min,
+          # no step ran). Node 24 stays covered on Linux.
+          - os: macos-latest
+            node: 24
     defaults:
       run:
         shell: bash
