@@ -67,7 +67,15 @@ function makeFs(files: Record<string, string | null>) {
 
   mkdirSync.mockImplementation(() => undefined);
 
-  return { readFileSync, writeFileSync, mkdirSync, existsSync, written };
+  const renameSync = vi.mocked(fsMod.renameSync);
+  renameSync.mockImplementation((from: unknown, to: unknown) => {
+    if (typeof from === 'string' && typeof to === 'string' && from in written) {
+      written[to] = written[from];
+      delete written[from];
+    }
+  });
+
+  return { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, written };
 }
 
 // ── setup ──────────────────────────────────────────────────────────────────
@@ -84,6 +92,15 @@ afterEach(() => {
 // ── enable ─────────────────────────────────────────────────────────────────
 
 describe('lumira widget enable', () => {
+  it('writes config.json through a temp file and a rename so a crash cannot truncate it', async () => {
+    const { renameSync, written } = makeFs({ [CONFIG_PATH]: JSON.stringify({ customWidgets: { enabled: false, commands: [] } }) });
+
+    await runWidgetCommand(argv('enable'));
+
+    expect(renameSync).toHaveBeenCalledWith(`${CONFIG_PATH}.tmp`, CONFIG_PATH);
+    expect(JSON.parse(written[CONFIG_PATH]).customWidgets.enabled).toBe(true);
+  });
+
   it('sets enabled:true on an existing customCommands block, keeping the legacy key', async () => {
     const existingConfig = JSON.stringify({ customCommands: { enabled: false, commands: [] } });
     const { written } = makeFs({ [CONFIG_PATH]: existingConfig });
@@ -329,6 +346,46 @@ describe('lumira widget test', () => {
     for (const out of [listed.output, tested.output]) {
       expect(out).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
     }
+  });
+
+  it('refuses to run a widget when config.json is world-writable, like the real render', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'w', command: ['x'], line: 1, refreshMs: 5000 }] },
+    }) });
+    vi.mocked(fsMod.statSync).mockReturnValue({ mode: 0o100666 } as fsMod.Stats);
+
+    const result = await runWidgetCommand(argv('test', 'w'));
+
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toMatch(/world-writable/i);
+    expect(vi.mocked(execBg)).not.toHaveBeenCalled();
+  });
+
+  it('pipes a stdin envelope with the same contract the real refresh gets', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'w', command: ['x'], line: 1, refreshMs: 5000 }] },
+    }) });
+    vi.mocked(fsMod.statSync).mockReturnValue({ mode: 0o100600 } as fsMod.Stats);
+    vi.mocked(execBg).mockResolvedValueOnce({ kind: 'ok', stdout: 'x', truncated: false, exitCode: 0, durationMs: 1 });
+
+    await runWidgetCommand(argv('test', 'w'));
+
+    const call = vi.mocked(execBg).mock.calls[0][0];
+    const envelope = JSON.parse(call.stdin ?? 'null') as Record<string, unknown>;
+    expect(envelope['lumira']).toMatchObject({ version: 1 });
+    expect(Object.keys(envelope).sort()).toEqual(['context_window', 'cost', 'cwd', 'git', 'lumira', 'model']);
+  });
+
+  it('tells the user when the output was cut at maxBytes', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'w', command: ['x'], line: 1, refreshMs: 5000 }] },
+    }) });
+    vi.mocked(fsMod.statSync).mockReturnValue({ mode: 0o100600 } as fsMod.Stats);
+    vi.mocked(execBg).mockResolvedValueOnce({ kind: 'ok', stdout: 'xxxx', truncated: true, exitCode: 0, durationMs: 1 });
+
+    const result = await runWidgetCommand(argv('test', 'w'));
+
+    expect(result.output).toMatch(/truncated/i);
   });
 
   it('never prints control or bidi characters from a widget id', async () => {
