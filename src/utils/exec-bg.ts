@@ -49,6 +49,13 @@ const SIGKILL_GRACE_MS = 200;
  */
 const FORCE_SETTLE_MS = 50;
 
+/**
+ * After the direct child has exited, how long to wait for its pipes to drain
+ * and `close` to fire. Past that a descendant is holding them, and we settle
+ * with the exit code we already have.
+ */
+const EXIT_DRAIN_MS = 100;
+
 /** Max stderr we retain — keep it small; renderer only shows tail. */
 const STDERR_CAP_BYTES = 1024;
 
@@ -110,6 +117,9 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
     let timeoutTimer: NodeJS.Timeout | null = null;
     let killTimer: NodeJS.Timeout | null = null;
     let forceTimer: NodeJS.Timeout | null = null;
+    /** Set once the direct child has exited (its `exit` event), even if `close` is still pending. */
+    let exited = false;
+    let exitCode: number | null = null;
 
     const settle = (result: ExecBgResult): void => {
       if (settled) return;
@@ -153,9 +163,10 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
         settle({ kind: 'timeout', stdout, durationMs: elapsed() });
         return;
       }
-      // Our own byte-cap kill is a success with a cut-off body. A command that
-      // really failed on its own (numeric exit code) stays an error.
-      if (code === 0 || (truncated && code === null)) {
+      // Our own byte-cap kill is a success with a cut-off body, whatever the
+      // command does with the SIGTERM (die from it, or trap it and exit with
+      // a number): the cap is a limit lumira imposed, not a failure.
+      if (code === 0 || truncated) {
         settle({ kind: 'ok', stdout, truncated, exitCode: 0, durationMs: elapsed() });
         return;
       }
@@ -179,9 +190,17 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
         forceTimer = setTimeout(() => {
           child.stdout?.destroy();
           child.stderr?.destroy();
-          finish(null);
+          finish(exited ? exitCode : null);
         }, FORCE_SETTLE_MS);
       }, SIGKILL_GRACE_MS);
+    };
+
+    // The cap result is final: a wall-clock timeout firing during the SIGKILL
+    // grace must not turn a truncated ok into a timeout.
+    const capReached = (): void => {
+      if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+      groupKill(child.pid, 'SIGTERM');
+      scheduleSigkill();
     };
 
     if (child.stdout) {
@@ -193,15 +212,13 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
           stdoutBytes += chunk.length;
           if (stdoutBytes >= input.maxBytes) {
             truncated = true;
-            groupKill(child.pid, 'SIGTERM');
-            scheduleSigkill();
+            capReached();
           }
         } else {
           stdout += chunk.slice(0, remaining).toString('utf8');
           stdoutBytes = input.maxBytes;
           truncated = true;
-          groupKill(child.pid, 'SIGTERM');
-          scheduleSigkill();
+          capReached();
         }
       });
       child.stdout.on('error', () => { /* ignore */ });
@@ -230,6 +247,21 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
       // before exit fires; after exit, errors are usually post-close noise.
       if (settled) return;
       settle({ kind: 'spawn-error', message: err.message || String(err.code ?? 'spawn error'), durationMs: elapsed() });
+    });
+
+    // The direct child is gone but `close` waits for every holder of its pipes.
+    // Give the pipes a moment to drain, then settle with the real exit code
+    // instead of letting a lingering descendant turn it into a timeout.
+    child.on('exit', (code: number | null) => {
+      exited = true;
+      exitCode = code;
+      if (settled || forceTimer) return;
+      if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+      forceTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(exitCode);
+      }, EXIT_DRAIN_MS);
     });
 
     child.on('close', (code: number | null) => finish(code));

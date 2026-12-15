@@ -51,6 +51,49 @@ describe('execBg', () => {
     expect(result.kind).toBe('ok');
   }, 6000);
 
+  it('still reports a cap kill as ok when the command traps SIGTERM and exits with a number', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'trap "exit 143" TERM; while :; do printf xxxxxxxx; sleep 0.01; done'],
+      timeoutMs: 1500,
+      maxBytes: 16,
+    });
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') expect(result.truncated).toBe(true);
+  }, 4000);
+
+  it('lets the byte-cap result win over a shorter wall-clock timeout when SIGTERM is ignored', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'trap "" TERM; while :; do printf xxxxxxxx; sleep 0.01; done'],
+      timeoutMs: 100,
+      maxBytes: 16,
+    });
+    expect(result.kind).toBe('ok');
+  }, 4000);
+
+  it('keeps the real exit code when a descendant holds the pipes after the command exits', async () => {
+    const start = Date.now();
+    const result = await execBg({
+      command: ['sh', '-c', 'setsid sleep 3 & exit 3'],
+      timeoutMs: 1500,
+      maxBytes: 1024,
+    });
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(result.kind).toBe('nonzero');
+    if (result.kind === 'nonzero') expect(result.exitCode).toBe(3);
+  }, 6000);
+
+  it('reports ok for a command that exits 0 while a descendant holds the pipes', async () => {
+    const start = Date.now();
+    const result = await execBg({
+      command: ['sh', '-c', 'setsid sleep 3 & echo hi'],
+      timeoutMs: 1500,
+      maxBytes: 1024,
+    });
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') expect(result.stdout.trim()).toBe('hi');
+  }, 6000);
+
   it('returns timeout when wall-clock exceeded', async () => {
     const start = Date.now();
     const result = await execBg({
