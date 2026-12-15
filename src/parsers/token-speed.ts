@@ -1,5 +1,6 @@
 import { readTtlCache, writeTtlCache } from '../utils/cache.js';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 
 const SPEED_CACHE_TTL = 2000;
 interface SpeedCache { outputTokens: number; timestamp: number; }
@@ -8,13 +9,19 @@ interface SpeedCache { outputTokens: number; timestamp: number; }
 // We only need output_tokens here for token speed; ignore the rest.
 interface ContextWindow { used_percentage: number; remaining_percentage: number; current_usage?: number | { output_tokens?: number }; }
 
-export function getTokenSpeed(contextWindow: ContextWindow, cacheDir: string = tmpdir()): number | null {
+function speedKey(sessionId: string | undefined): string {
+  if (!sessionId) return 'speed';
+  return 'speed-' + createHash('sha1').update(sessionId).digest('hex').slice(0, 16);
+}
+
+export function getTokenSpeed(contextWindow: ContextWindow, cacheDir: string = tmpdir(), sessionId?: string): number | null {
   const cu = contextWindow?.current_usage;
   const outputTokens = typeof cu === "number" ? cu : cu?.output_tokens;
   if (typeof outputTokens !== 'number' || !Number.isFinite(outputTokens)) return null;
 
   const now = Date.now();
-  const previous = readTtlCache<SpeedCache>('speed', cacheDir, SPEED_CACHE_TTL);
+  const key = speedKey(sessionId);
+  const previous = readTtlCache<SpeedCache>(key, cacheDir, SPEED_CACHE_TTL);
 
   let speed: number | null = null;
   if (previous && outputTokens >= previous.outputTokens) {
@@ -25,6 +32,6 @@ export function getTokenSpeed(contextWindow: ContextWindow, cacheDir: string = t
     }
   }
 
-  writeTtlCache('speed', { outputTokens, timestamp: now }, cacheDir);
+  writeTtlCache(key, { outputTokens, timestamp: now }, cacheDir);
   return speed;
 }
