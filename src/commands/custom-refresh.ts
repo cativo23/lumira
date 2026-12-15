@@ -74,7 +74,10 @@ export async function runCustomRefresh(stdinPayload: string): Promise<void> {
     let entry: CacheEntry;
     switch (result.kind) {
       case 'ok':
-        entry = { text: toSingleLine(result.stdout), capturedAt: now, state: 'ok' };
+        // A value cut at maxBytes must not pass for a complete one: the trailing
+        // ellipsis keeps a partial number from parsing, so valueMap tiers don't
+        // match it.
+        entry = { text: toSingleLine(result.stdout) + (result.truncated ? '…' : ''), capturedAt: now, state: 'ok' };
         break;
       case 'timeout':
         entry = { text: toSingleLine(result.stdout), capturedAt: now, state: 'timeout' };

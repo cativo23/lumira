@@ -633,3 +633,26 @@ describe('getCustomCommandOutputs', () => {
     expect(result[0].state).toBe('error');
   });
 });
+
+describe('runCustomRefresh with a command that hits maxBytes', () => {
+  it('marks the cached text as cut so a valueMap cannot match a partial number', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'lumira-trunc-'));
+    const cache = join(d, 'custom-commands.json');
+    try {
+      await runCustomRefresh(JSON.stringify({
+        id: 'n',
+        command: ['node', '-e', "setInterval(() => process.stdout.write('1234567890'), 5)"],
+        timeoutMs: 1500,
+        maxBytes: 16,
+        onError: 'hide',
+        cachePath: cache,
+      }));
+      const entry = JSON.parse(readFileSync(cache, 'utf8')).n as { text: string; state: string };
+      expect(entry.state).toBe('ok');
+      expect(entry.text.endsWith('…')).toBe(true);
+      expect(Number.isFinite(Number(entry.text))).toBe(false);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }, 4000);
+});
