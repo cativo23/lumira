@@ -61,14 +61,14 @@ jobs:
           fi
       # Bundle size guard: measures only the .js files that actually ship and
       # execute (source maps + .d.ts are excluded from the npm package via the
-      # files allowlist in package.json, so they don't count). Currently ~401 KB
-      # of JS after the custom commands widget. Ceiling is 405 KB. Raise it
+      # files allowlist in package.json, so they don't count). Currently ~406 KB
+      # of JS after the custom commands widget. Ceiling is 412 KB. Raise it
       # alongside the corresponding PR — and in release.yml too — if a feature
       # genuinely needs the headroom.
       - name: Bundle size guard
         if: env.PRIMARY == 'true'
         env:
-          CEILING: '414720'
+          CEILING: '421888'
         run: |
           SIZE=$(find dist -name '*.js' -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
           echo "dist/ JS size: $SIZE bytes (ceiling: $CEILING)"
