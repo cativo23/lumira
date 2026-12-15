@@ -450,14 +450,17 @@ export interface DisplayToggles {
    * Percentage at which the context bar turns orange and shows the fire icon. Default 65. Clamped [0,100].
    * Setting this ≤ 50 collapses the yellow zone; the bar jumps green→orange directly at this value.
    * Default lowered from 70 → 65 (issue #138) so the warning fires BEFORE the platform's silent
-   * auto-compact threshold (~84% on Claude, ~70% on Qwen).
+   * auto-compact threshold (~84% of a 200K window on Claude, ~70% on Qwen). The bar measures the
+   * FULL window, so on windows where Claude compacts earlier (400K/500K) it can stay green
+   * when compaction is close; the ⚠ glyph is what tracks the real window.
    */
   contextWarningThreshold: number;
   /**
    * Percentage at which the context bar turns red/blinking and shows the skull icon. Default 78.
    * Clamped [0,100]. Must be > contextWarningThreshold.
-   * Default lowered from 85 → 78 (issue #138) to stay below Claude's ~84% auto-compact threshold —
-   * users now see the red zone before context is silently compacted.
+   * Default lowered from 85 → 78 (issue #138) to stay below Claude's ~84% auto-compact threshold
+   * on a 200K window. On smaller compaction windows (400K/500K of a 1M model) the red zone
+   * comes after compaction; rely on the ⚠ glyph there.
    */
   contextCriticalThreshold: number;
 }

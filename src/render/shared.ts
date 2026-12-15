@@ -38,9 +38,10 @@ export interface ContextBarOpts {
   criticalThreshold?: number;
   /**
    * When true, emit a red warning glyph (⚠) alongside the fire/skull icon.
-   * Indicates the context fill is in the 5pp window before auto-compact fires
-   * (an immutable platform constant, independent of the user-configurable
-   * warning/critical thresholds). Computed upstream by `normalize.ts`.
+   * Indicates compaction is close: the last ~10K tokens before Claude Code's real
+   * compaction window fills (see auto-compact.ts), or 5pp before a fixed platform
+   * threshold on the fallback path. Independent of the user-configurable
+   * warning/critical thresholds. Computed upstream by `normalize.ts`.
    */
   nearAutoCompact?: boolean;
 }

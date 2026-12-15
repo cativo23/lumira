@@ -53,6 +53,7 @@ Interactive wizard — preset, theme, icons — previewed live before write.
 - [Stats CLI](#stats-cli)
 - [Subagent rows](#subagent-rows)
 - [Prompt cache badge](#prompt-cache-badge)
+- [Compact warning](#compact-warning)
 - [Powerline](#powerline)
 - [Configuration](#configuration)
 - [Performance](#performance)
@@ -396,6 +397,18 @@ Causes Claude Code adds later show up as-is, with underscores turned into spaces
 **Countdown vs. clock time.** Claude Code only redraws the statusline when something happens, so a countdown would freeze while you're away. lumira shows the minute countdown only when it knows the line redraws at least once a minute — `refreshInterval` ≤ 60 in lumira's own config, applied with `lumira install` (see [Manual setup](#manual-setup)); a value set only in `settings.json` isn't visible to lumira. Otherwise the badge shows the clock time the cache expires (`❄ 14:26 · 103k`), which stays correct however long the line goes without a redraw.
 
 The badge tracks the main session only — subagents keep their own caches and aren't counted — and appears after the first response of a session. Toggle with `display.promptCache` (on in `full` and `balanced`, off in `minimal`). It's independent of the cache hit rate widget (`87%⚡`), which measures the current turn; both can show after a miss.
+
+## Compact warning
+
+Claude Code compacts the conversation on its own once it fills a *compaction window*, and that window is not always the model's full context: current 1M models compact near 400K tokens by default (about 367K), and you can set another size with `/autocompact`, `autoCompactWindow` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. A red `⚠` next to the context bar means **compaction is close — roughly the last 10K tokens before it happens.** It's your cue to wrap up the thought, or run `/compact` yourself with a focus, instead of letting the automatic one pick what to keep.
+
+How lumira knows the window:
+
+- **Claude Code 2.1.336 or later:** `used_percentage` is measured against the compaction window, so lumira works the window out from it. It covers every way of setting the window, including `/autocompact`. The glyph can only appear once that percentage is 50 or more.
+- **Older versions:** lumira uses `CLAUDE_CODE_AUTO_COMPACT_WINDOW` if it's set in Claude Code's environment — a token count like Claude Code's own (`200000`, `200k`, `1M`) — and otherwise the old rule of about 84% of a 200K window. That fallback is wrong for 1M models on versions before 2.1.336.
+- **Qwen Code:** 5 points before its 70% default, unchanged.
+
+Two things to know. The glyph can show up to about 5K tokens early (the percentage Claude Code reports is a rounded integer), and the 33K tokens lumira assumes Claude Code keeps free below the window is inferred from its documentation, not a documented constant. And the context bar's colours (orange at 65%, red at 78%) still measure the **full** window, so on a 400K or 500K compaction window the bar can be green while `⚠` is lit — trust the glyph.
 
 ## Powerline
 
