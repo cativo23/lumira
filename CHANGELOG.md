@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-15
+
 ### Fixed
 
 - **A `STATE.md` saved with Windows (CRLF) line endings no longer loses its frontmatter.** The GSD line dropped the milestone, status and progress for those files.
@@ -780,7 +782,8 @@ First stable release. API is now considered stable under SemVer.
 - GSD session IDs sanitized against path traversal
 - `execFile` used instead of `exec` to prevent shell injection (except terminal width detection where shell redirect is required with procfs-sourced paths)
 
-[Unreleased]: https://github.com/cativo23/lumira/compare/v1.24.0...HEAD
+[Unreleased]: https://github.com/cativo23/lumira/compare/v1.25.0...HEAD
+[1.25.0]: https://github.com/cativo23/lumira/compare/v1.24.0...v1.25.0
 [1.24.0]: https://github.com/cativo23/lumira/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/cativo23/lumira/compare/v1.22.1...v1.23.0
 [1.22.1]: https://github.com/cativo23/lumira/compare/v1.22.0...v1.22.1
