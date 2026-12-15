@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createColors, stripAnsi, detectColorMode, getContextColor, getQuotaColor, getPaceColor, getCacheHitColor, getCacheHitTier, getApiLatencyTier, getApiLatencyColor } from '../../src/render/colors.js';
+import { createColors, stripAnsi, stripUntrustedText, detectColorMode, getContextColor, getQuotaColor, getPaceColor, getCacheHitColor, getCacheHitTier, getApiLatencyTier, getApiLatencyColor } from '../../src/render/colors.js';
 
 describe('stripAnsi', () => {
   it('removes ANSI escape codes', () => {
@@ -8,6 +8,12 @@ describe('stripAnsi', () => {
     expect(stripAnsi('\x1b[38;2;255;0;0mred\x1b[0m')).toBe('red');
   });
   it('returns plain string unchanged', () => { expect(stripAnsi('hello world')).toBe('hello world'); });
+  it('does not let a nested escape reassemble into a clear-screen after one pass', () => {
+    expect(stripAnsi('a\x1b[2\x1b[0mJb')).toBe('ab');
+  });
+  it('removes escapes nested several levels deep', () => {
+    expect(stripAnsi('a\x1b[\x1b[2\x1b[0m\x1b[0m2Jb')).not.toContain('\x1b');
+  });
 });
 
 describe('detectColorMode', () => {
@@ -193,5 +199,23 @@ describe('getApiLatencyColor', () => {
   it('should_return_orange_when_critical (>=90)', () => {
     expect(getApiLatencyColor(90)).toBe('orange');
     expect(getApiLatencyColor(100)).toBe('orange');
+  });
+});
+
+describe('stripUntrustedText', () => {
+  it('removes a reassembled clear-screen', () => {
+    expect(stripUntrustedText('a\x1b[2\x1b[0mJb')).toBe('ab');
+  });
+  it('removes BEL, backspace and other C0 controls', () => {
+    expect(stripUntrustedText('a\x07b\x08c\x00d')).toBe('abcd');
+  });
+  it('removes the C1 CSI introducer', () => {
+    expect(stripUntrustedText('a\x9b2Jb')).not.toContain('\x9b');
+  });
+  it('removes bidi overrides and zero-width characters', () => {
+    expect(stripUntrustedText('a\u202eb\u200bc')).toBe('abc');
+  });
+  it('keeps ordinary text, unicode and spaces', () => {
+    expect(stripUntrustedText('héllo 世界 ✓')).toBe('héllo 世界 ✓');
   });
 });

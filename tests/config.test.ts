@@ -375,6 +375,24 @@ describe('loadConfig', () => {
       expect(loadConfig(dir).customCommands.commands[0].label).toBe('red');
     });
 
+    it.each([['label'], ['description']])('strips a nested escape and control chars from %s', (field) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({
+        customCommands: { enabled: true, commands: [{ id: 'a', command: ['echo'], line: 1, [field]: 'x\x1b[2\x1b[0mJ\x07y' }] },
+      }));
+      const cmd = loadConfig(dir).customCommands.commands[0] as unknown as Record<string, unknown>;
+      expect(cmd[field]).toBe('xy');
+    });
+
+    it('strips a nested escape and control chars from a valueMap tier icon', () => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({
+        customCommands: { enabled: true, commands: [{ id: 'a', command: ['echo'], line: 1, valueMap: [{ icon: 'x\x1b[2\x1b[0mJ\x07y' }] }] },
+      }));
+      const tier = loadConfig(dir).customCommands.commands[0].valueMap?.[0];
+      expect(tier?.icon).toBe('xy');
+    });
+
     it('truncates a label longer than 24 chars', () => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'config.json'), JSON.stringify({

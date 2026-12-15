@@ -390,6 +390,16 @@ describe('getCustomCommandsForLine', () => {
 describe('renderCustomCommand', () => {
   const colors = createColors('named');
 
+  it('strips a nested escape and control characters from ansi:false output', () => {
+    const out = renderCustomCommand(mkOutput({ text: 'a\x1b[2\x1b[0mJb\x07c\x9bd' }), colors);
+    expect(out).toBe('abcd');
+  });
+
+  it('leaves ansi:true output untouched apart from line breaks', () => {
+    const out = renderCustomCommand(mkOutput({ text: '\x1b[31mred\x1b[0m', ansi: true }), colors);
+    expect(out).toContain('\x1b[31mred\x1b[0m');
+  });
+
   it('renders plain ok output without color or label', () => {
     const out = renderCustomCommand(mkOutput({ text: 'plain' }), colors);
     expect(out).toBe('plain');

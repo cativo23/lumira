@@ -27,7 +27,7 @@ import {
   type CustomCommandValueTier,
   type OnErrorBehavior,
 } from './types.js';
-import { stripAnsi } from './render/colors.js';
+import { stripUntrustedText } from './render/colors.js';
 import { toSingleLine } from './utils/format.js';
 import { readJsonObject, writeTarget } from './utils/json-file.js';
 
@@ -146,7 +146,7 @@ function parseValueMap(raw: unknown): CustomCommandValueTier[] | undefined {
     if (lt !== undefined) tier.lt = lt;
 
     if (typeof e.icon === 'string') {
-      const sanitized = toSingleLine(stripAnsi(e.icon)).slice(0, CUSTOM_COMMAND_MAX_ICON_LEN);
+      const sanitized = stripUntrustedText(toSingleLine(e.icon)).slice(0, CUSTOM_COMMAND_MAX_ICON_LEN);
       if (sanitized.length > 0) tier.icon = sanitized;
     }
     if (typeof e.color === 'string' && (CUSTOM_COMMAND_COLORS as readonly string[]).includes(e.color)) {
@@ -257,12 +257,12 @@ function parseCustomCommands(raw: unknown): CustomCommandsConfig {
       ansi,
     };
 
-    // label — sanitized the same way command output is (stripAnsi + toSingleLine):
+    // label — sanitized the same way command output is (toSingleLine + stripUntrustedText):
     // a raw \n or embedded ANSI escape here would break the statusline exactly
     // like unsanitized stdout does. Capped short since it's meant to be a
     // one-glyph/one-word prefix, not a second segment of content.
     if (typeof e.label === 'string') {
-      const sanitizedLabel = toSingleLine(stripAnsi(e.label)).slice(0, CUSTOM_COMMAND_MAX_LABEL_LEN);
+      const sanitizedLabel = stripUntrustedText(toSingleLine(e.label)).slice(0, CUSTOM_COMMAND_MAX_LABEL_LEN);
       if (sanitizedLabel.length > 0) cmd.label = sanitizedLabel;
     }
     // cwd — must be an absolute path. Relative paths like '../../../etc'
@@ -276,7 +276,7 @@ function parseCustomCommands(raw: unknown): CustomCommandsConfig {
     // description — never rendered, exists purely so a widget pasted from
     // someone else's config.json explains itself (`lumira widget list`).
     if (typeof e.description === 'string') {
-      const sanitizedDescription = toSingleLine(stripAnsi(e.description)).slice(0, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN);
+      const sanitizedDescription = stripUntrustedText(toSingleLine(e.description)).slice(0, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN);
       if (sanitizedDescription.length > 0) cmd.description = sanitizedDescription;
     }
 

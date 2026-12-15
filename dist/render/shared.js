@@ -1,5 +1,5 @@
 import { NERD_ICONS } from './icons.js';
-import { getContextColor, stripAnsi } from './colors.js';
+import { getContextColor, stripUntrustedText } from './colors.js';
 import { formatTokens, toSingleLine } from '../utils/format.js';
 import { DEFAULT_CONTEXT_WARNING_THRESHOLD, DEFAULT_CONTEXT_CRITICAL_THRESHOLD } from '../types.js';
 import { parseWidgetValue, matchValueTier } from './value-map.js';
@@ -125,7 +125,7 @@ export function renderCustomCommand(output, c) {
     // Strip ANSI from user output unless explicitly opted in. Stripping happens
     // *before* label concatenation so the label can't end up sandwiched inside
     // an unclosed escape sequence.
-    const core = output.ansi ? sanitized : stripAnsi(sanitized);
+    const core = output.ansi ? sanitized : stripUntrustedText(sanitized);
     // An entry that sanitizes down to nothing (whitespace-only stdout, or a
     // legacy cache entry that was only a newline) must render as fully absent —
     // otherwise a `color` wrapper produces an empty-but-truthy escape sequence

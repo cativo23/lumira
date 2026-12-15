@@ -317,6 +317,25 @@ describe('lumira widget test', () => {
     expect(result.output).toMatch(/42/); // duration
   });
 
+  it('never echoes terminal escapes or control characters from the widget output', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'evil', command: ['x'], line: 1, refreshMs: 5000 }] },
+    }) });
+    vi.mocked(execBg).mockResolvedValueOnce({
+      kind: 'ok',
+      stdout: 'a\x1b[2\x1b[0mJb\x07\nsecond\n',
+      truncated: false,
+      exitCode: 0,
+      durationMs: 1,
+    });
+
+    const result = await runWidgetCommand(argv('test', 'evil'));
+
+    expect(result.output).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    expect(result.output).toContain('ab');
+    expect(result.output).toContain('second');
+  });
+
   it('prints error details when execBg returns non-zero', async () => {
     const configJson = JSON.stringify({
       customCommands: {
