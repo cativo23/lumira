@@ -24,7 +24,6 @@ export interface ParseState {
   /** Byte offset just past the last newline-terminated line already applied. */
   offset: number;
   lineCount: number;
-  truncated: boolean;
   sessionStart: Date | null;
   compactionCount: number;
   thinkingEffort: ThinkingEffort;
@@ -38,7 +37,6 @@ export function newParseState(): ParseState {
   return {
     offset: 0,
     lineCount: 0,
-    truncated: false,
     sessionStart: null,
     compactionCount: 0,
     thinkingEffort: '',
@@ -122,7 +120,6 @@ export function serializeCheckpoint(cp: Checkpoint): string {
     tail: cp.tail,
     offset: s.offset,
     lineCount: s.lineCount,
-    truncated: s.truncated,
     sessionStart: s.sessionStart ? toStamp(s.sessionStart) : null,
     compactionCount: s.compactionCount,
     thinkingEffort: s.thinkingEffort,
@@ -157,13 +154,12 @@ function readAgent(v: unknown): AgentEntry | null {
 function deserializeCheckpoint(raw: unknown): Checkpoint | null {
   if (!isRecord(raw) || raw.schema !== CHECKPOINT_SCHEMA) return null;
   if (!isCount(raw.ino) || !isCount(raw.offset) || !isCount(raw.lineCount) || !isCount(raw.compactionCount)) return null;
-  if (typeof raw.head !== 'string' || typeof raw.tail !== 'string' || typeof raw.truncated !== 'boolean') return null;
+  if (typeof raw.head !== 'string' || typeof raw.tail !== 'string') return null;
   if (typeof raw.thinkingEffort !== 'string') return null;
   if (!Array.isArray(raw.tools) || !Array.isArray(raw.agents) || !Array.isArray(raw.todos) || !Array.isArray(raw.taskIds)) return null;
   const state = newParseState();
   state.offset = raw.offset;
   state.lineCount = raw.lineCount;
-  state.truncated = raw.truncated;
   state.compactionCount = raw.compactionCount;
   state.thinkingEffort = raw.thinkingEffort as ThinkingEffort;
   if (raw.sessionStart !== null) {
@@ -261,7 +257,7 @@ function prune(cacheDir: string): void {
 
 export function saveCheckpoint(cacheDir: string, resolvedTranscript: string, serialized: string): void {
   // A checkpoint over the load cap would be rewritten every tick and never read.
-  if (serialized.length > MAX_CHECKPOINT_BYTES) return;
+  if (Buffer.byteLength(serialized) > MAX_CHECKPOINT_BYTES) return;
   let tmp: string | null = null;
   try {
     mkdirSync(cacheDir, { recursive: true, mode: 0o700 });

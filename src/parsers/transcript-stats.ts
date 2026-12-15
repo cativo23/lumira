@@ -25,6 +25,8 @@ export interface SessionStats {
   toolFrequency: Record<string, number>;
   agentCount: number;
   errorCount: number;
+  /** True when the transcript had more than MAX_LINES lines and only the first MAX_LINES were counted. */
+  truncated?: boolean;
 }
 
 function emptyStats(): SessionStats {
@@ -99,7 +101,10 @@ export async function aggregateStats(transcriptPath: string): Promise<SessionSta
 
     for await (const line of rl) {
       if (!line.trim()) continue;
-      if (++lineCount > MAX_LINES) break;
+      if (++lineCount > MAX_LINES) {
+        stats.truncated = true;
+        break;
+      }
 
       let entry: Record<string, unknown>;
       try {

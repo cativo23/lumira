@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseTranscript, _clearTranscriptCache, MAX_LINES } from '../../src/parsers/transcript.js';
+import { loadCheckpoint, saveCheckpoint } from '../../src/parsers/transcript-checkpoint.js';
 
 const ROOT = join(tmpdir(), `lumira-checkpoint-${process.pid}`);
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
@@ -190,7 +191,7 @@ describe('transcript checkpoint resume', () => {
     expect(await warm(file)).toEqual(a);
   });
 
-  it('keeps the first MAX_LINES semantics when resuming across the cap', async () => {
+  it('keeps applying lines that are appended after the file passed MAX_LINES lines', async () => {
     const mk = (i: number) => JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Read', input: { file_path: `/f${i}` } }] } }) + '\n';
     const first = Array.from({ length: MAX_LINES - 10 }, (_, i) => mk(i)).join('');
     const rest = Array.from({ length: 30 }, (_, i) => mk(MAX_LINES - 10 + i)).join('');
@@ -198,10 +199,27 @@ describe('transcript checkpoint resume', () => {
     await warm(file);
     appendFileSync(file, rest);
     const resumed = await warm(file);
-    writeFileSync(join(dir, 'full.jsonl'), first + rest);
-    expect(resumed).toEqual(await cold(join(dir, 'full.jsonl')));
-    expect(resumed.tools.at(-1)?.id).toBe(`t${MAX_LINES - 1}`);
+    expect(resumed.tools.at(-1)?.id).toBe(`t${MAX_LINES + 19}`);
+    expect(await warm(file)).toEqual(resumed);
   });
+  it('should_keep_a_loadable_checkpoint_when_a_todo_id_is_not_a_string', async () => {
+    const todoWrite = JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id: 'tw', name: 'TodoWrite', input: { todos: [{ id: 7, content: 'numeric id', status: 'pending' }, { id: { x: 1 }, content: 'object id', status: 'in_progress' }] } }] } }) + '\n';
+    const taskCreate = JSON.stringify({ timestamp: '2026-05-01T10:00:01Z', message: { content: [{ type: 'tool_use', id: 'tc', name: 'TaskCreate', input: { taskId: 42, subject: 'numeric task id' } }] } }) + '\n';
+    writeFileSync(file, todoWrite + taskCreate);
+    const first = await warm(file);
+    expect(first.todos.map(t => t.content)).toEqual(['numeric id', 'object id', 'numeric task id']);
+    expect(first.todos.every(t => typeof t.id === 'string')).toBe(true);
+    expect(loadCheckpoint(cacheDir, resolve(file))).not.toBeNull();
+  });
+
+  it('should_not_write_a_checkpoint_whose_utf8_size_is_over_the_load_cap', () => {
+    const cjk = '\u3042'.repeat(3 * 1024 * 1024);
+    expect(cjk.length).toBeLessThan(8 * 1024 * 1024);
+    expect(Buffer.byteLength(cjk)).toBeGreaterThan(8 * 1024 * 1024);
+    saveCheckpoint(cacheDir, resolve(file), cjk);
+    expect(checkpointFiles()).toEqual([]);
+  });
+
   it('does not re-read bytes it already consumed', async () => {
     const filler = JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'text', text: 'x'.repeat(500) }] } }) + '\n';
     const target = (id: string) => JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: '/m' } }] } }) + '\n';

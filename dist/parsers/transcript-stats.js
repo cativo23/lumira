@@ -69,8 +69,10 @@ export async function aggregateStats(transcriptPath) {
         for await (const line of rl) {
             if (!line.trim())
                 continue;
-            if (++lineCount > MAX_LINES)
+            if (++lineCount > MAX_LINES) {
+                stats.truncated = true;
                 break;
+            }
             let entry;
             try {
                 entry = JSON.parse(line);

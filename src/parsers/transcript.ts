@@ -74,17 +74,24 @@ export function _clearTranscriptCache(): void {
 
 export const MAX_LINES = 50_000;
 
-// Warn-once flag for the MAX_LINES truncation path (#70). Long-running sessions
-// that produce >50k JSONL lines silently lose data after the cap; flagging once
-// per process surfaces the condition in `LUMIRA_DEBUG=1` logs and lets tests
-// observe it. We set the flag regardless of `log.enabled` so the diagnostic is
-// available even when debug logging is off.
+// MAX_LINES bounds the work of ONE parse call (#70), not the transcript. With a
+// disk checkpoint the next refresh resumes where this one stopped, so a long
+// session catches up over a few refreshes instead of freezing; without one,
+// each call stops after the first MAX_LINES lines. The warn-once flag surfaces
+// the condition in `LUMIRA_DEBUG=1` logs and lets tests observe it. We set it
+// regardless of `log.enabled` so the diagnostic is available with debug off.
 let truncationWarned = false;
 export function _truncationWarned(): boolean {
   return truncationWarned;
 }
 export function _resetTruncationWarned(): void {
   truncationWarned = false;
+}
+
+function todoId(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  return '';
 }
 
 export function normalizeTodoStatus(status: string | undefined): TodoStatus {
@@ -148,10 +155,10 @@ export interface ParseTranscriptOptions {
   diskCacheDir?: string;
 }
 
-/** Applies one JSONL line to `state`. Returns false once the MAX_LINES cap is exceeded. */
-function applyLine(state: ParseState, line: string): boolean {
-  if (!line.trim()) return true;
-  if (++state.lineCount > MAX_LINES) return false;
+/** Applies one JSONL line to `state`. */
+function applyLine(state: ParseState, line: string): void {
+  if (!line.trim()) return;
+  state.lineCount++;
 
   const { toolMap, agentMap, taskIdToIndex } = state;
   try {
@@ -171,7 +178,7 @@ function applyLine(state: ParseState, line: string): boolean {
 
     const timestamp = entry.timestamp ? new Date(entry.timestamp) : new Date();
     const content = entry.message?.content;
-    if (!content || !Array.isArray(content)) return true;
+    if (!content || !Array.isArray(content)) return;
 
     for (const block of content) {
       if (block.type === 'tool_use' && block.id && typeof block.name === 'string' && block.name) {
@@ -208,7 +215,7 @@ function applyLine(state: ParseState, line: string): boolean {
           state.todos = block.input.todos
             .filter((t: { content?: unknown }) => t.content === undefined || typeof t.content === 'string')
             .map((t: { id?: string; content?: string; status?: string }) => {
-            const id = t.id || t.content || '';
+            const id = todoId(t.id) || t.content || '';
             const existing = existingById.get(id);
             if (existing) {
               const contentSame = (t.content || '') === (existing.content || '');
@@ -216,19 +223,19 @@ function applyLine(state: ParseState, line: string): boolean {
               if (contentSame && statusSame) return existing;
               // Content or status changed — rebuild, preserving whichever field didn't change.
               return {
-                id: t.id || existing.id || '',
+                id: todoId(t.id) || existing.id || '',
                 content: sanitizeTermString(t.content || existing.content || ''),
                 status: t.status ? normalizeTodoStatus(t.status) : existing.status,
               };
             }
-            return { id: t.id || '', content: sanitizeTermString(t.content || ''), status: normalizeTodoStatus(t.status) };
+            return { id: todoId(t.id), content: sanitizeTermString(t.content || ''), status: normalizeTodoStatus(t.status) };
           });
         }
 
         if (block.name === 'TaskCreate') {
           const inp = block.input || {};
           const todoContent = (typeof inp.subject === 'string' ? inp.subject : '') || (typeof inp.description === 'string' ? inp.description : '') || 'Untitled task';
-          state.todos.push({ id: inp.taskId || block.id, content: sanitizeTermString(todoContent), status: normalizeTodoStatus(inp.status) });
+          state.todos.push({ id: todoId(inp.taskId) || todoId(block.id), content: sanitizeTermString(todoContent), status: normalizeTodoStatus(inp.status) });
           if (inp.taskId || block.id) taskIdToIndex.set(String(inp.taskId || block.id), state.todos.length - 1);
         }
 
@@ -256,42 +263,54 @@ function applyLine(state: ParseState, line: string): boolean {
       }
     }
   } catch { /* skip malformed */ }
-  return true;
+}
+
+interface Consumed {
+  /** The unterminated tail, if any, so the caller can render it without persisting it. */
+  partialTail: string | null;
+  /** True when MAX_LINES lines were applied and unread complete lines remain. */
+  deferred: boolean;
 }
 
 /**
- * Reads [state.offset, size) in chunks and applies every newline-terminated
- * line. `state.offset` only advances past complete lines, so a line still
- * being written is picked up whole on a later call. Returns the unterminated
- * tail, if any, so the caller can still render it without persisting it.
+ * Reads [state.offset, size) in chunks and applies up to MAX_LINES
+ * newline-terminated lines. `state.offset` only advances past applied lines, so
+ * a line still being written (or left over by the MAX_LINES budget) is picked
+ * up whole on a later call.
  */
-function consumeLines(fd: number, state: ParseState, size: number): string | null {
+function consumeLines(fd: number, state: ParseState, size: number, canResume: boolean): Consumed {
   const buf = Buffer.allocUnsafe(READ_CHUNK);
   let pos = state.offset;
   let carry: Buffer | null = null;
-  while (pos < size && !state.truncated) {
+  let applied = 0;
+  let deferred = false;
+  while (pos < size && !deferred) {
     const n = readSync(fd, buf, 0, Math.min(READ_CHUNK, size - pos), pos);
     if (n <= 0) break;
     const chunk: Buffer = carry ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
     const chunkStart = pos - (carry ? carry.length : 0);
     let start = 0;
     let nl: number;
-    while (!state.truncated && (nl = chunk.indexOf(10, start)) !== -1) {
-      if (!applyLine(state, chunk.toString('utf8', start, nl))) {
-        state.truncated = true;
+    while ((nl = chunk.indexOf(10, start)) !== -1) {
+      if (applied >= MAX_LINES) {
+        deferred = true;
         if (!truncationWarned) {
           truncationWarned = true;
-          log(`warn — transcript exceeded MAX_LINES (${MAX_LINES}), output may be stale`);
+          log(canResume
+            ? `warn — transcript has more than ${MAX_LINES} unread lines, catching up over several refreshes`
+            : `warn — transcript has more than ${MAX_LINES} unread lines and there is no disk cache to resume from, so only the first ${MAX_LINES} are read`);
         }
         break;
       }
+      applyLine(state, chunk.toString('utf8', start, nl));
+      applied++;
       start = nl + 1;
       state.offset = chunkStart + start;
     }
     carry = start < chunk.length ? Buffer.from(chunk.subarray(start)) : null;
     pos += n;
   }
-  return !state.truncated && carry ? carry.toString('utf8') : null;
+  return { partialTail: !deferred && carry ? carry.toString('utf8') : null, deferred };
 }
 
 export async function parseTranscript(transcriptPath: string, options: ParseTranscriptOptions = {}): Promise<TranscriptData> {
@@ -338,6 +357,7 @@ export async function parseTranscript(transcriptPath: string, options: ParseTran
   let storedSubagents: SubagentsCheckpoint | null = null;
   let resumed = false;
   let partialTail: string | null = null;
+  let deferred = false;
   let snapshot: string | null = null;
   let subagentDirAgents: AgentEntry[] = [];
   let fd: number | null = null;
@@ -355,7 +375,7 @@ export async function parseTranscript(transcriptPath: string, options: ParseTran
       }
     }
     const startOffset = state.offset;
-    partialTail = consumeLines(fd, state, st.size);
+    ({ partialTail, deferred } = consumeLines(fd, state, st.size, Boolean(options.diskCacheDir)));
 
     subagentDirAgents = storedSubagents && resumed && subagentsDirStateEqual(storedSubagents.dir, currentSubagentsState)
       ? storedSubagents.agents
@@ -397,7 +417,7 @@ export async function parseTranscript(transcriptPath: string, options: ParseTran
     result.agents = subagentDirAgents;
   }
 
-  if (currentMtime) {
+  if (currentMtime && !deferred) {
     touchCache(resolved, { result, mtime: currentMtime, subagentsDir: currentSubagentsState });
   }
   if (log.enabled) {
