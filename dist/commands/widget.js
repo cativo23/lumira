@@ -17,10 +17,13 @@
  * - Return type: Promise<{ output: string; exitCode: number }> so the
  *   dispatcher can set process.exitCode.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execBg } from '../utils/exec-bg.js';
+import { buildWidgetEnvelope } from '../utils/widget-envelope.js';
+import { writeTarget } from '../utils/json-file.js';
+import { isWorldWritable } from '../parsers/custom-commands.js';
 import { createColors, stripUntrustedText } from '../render/colors.js';
 import { loadConfig, resolveWidgetsKey } from '../config.js';
 import { parseWidgetValue, matchValueTier } from '../render/value-map.js';
@@ -70,8 +73,11 @@ function readConfigRaw() {
  */
 function writeConfigRaw(value) {
     const p = configPath();
-    mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+    const target = writeTarget(p);
+    mkdirSync(dirname(target), { recursive: true });
+    const tmp = `${target}.tmp`;
+    writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, target);
 }
 /**
  * Which key `enable`/`disable` should write to: whichever of
@@ -202,6 +208,13 @@ async function cmdTest(name, id) {
         return fail(`lumira ${name} test: command id "${id}" not found.\n`
             + (knownIds ? `Known ids: ${knownIds}\n` : 'No commands configured.\n'));
     }
+    // The real render refuses to run any widget while config.json is
+    // world-writable (anyone could have injected a command); a diagnostic that
+    // runs it anyway would report output the statusline never produces.
+    if (isWorldWritable(configPath())) {
+        return fail(`lumira ${name} test: ${configPath()} is world-writable, so the statusline will not run any widget.\n`
+            + `Fix it with: chmod o-w ${configPath()}\n`);
+    }
     // Pass env/cwd exactly like custom-refresh.ts does for the real background
     // run — omitting them here would let `widget test` print a different
     // value than the widget actually renders (e.g. a command reading $FOO or
@@ -213,6 +226,8 @@ async function cmdTest(name, id) {
         maxBytes: cmd.maxBytes,
         env: cmd.env,
         cwd: cmd.cwd,
+        // Same contract as the real refresh; what CC would send is unknown here.
+        stdin: buildWidgetEnvelope({ platform: 'claude-code', model: 'widget test', cwd: process.cwd(), contextWindow: undefined, cost: undefined, gitBranch: undefined }),
     });
     const lines = [
         `Command: ${printable(cmd.command.join(' '))}`,
@@ -220,6 +235,8 @@ async function cmdTest(name, id) {
     ];
     if (result.kind === 'ok') {
         lines.push(`Exit: 0 (ok)`);
+        if (result.truncated)
+            lines.push(`Truncated: output was cut at ${cmd.maxBytes} bytes and the command was stopped`);
         lines.push(`Output:\n${printable(result.stdout) || '(empty)'}`);
         // valueMap diagnostics — this is the intended debugging surface for
         // "why didn't my tier match", since config parsing never warns to

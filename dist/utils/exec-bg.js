@@ -3,6 +3,12 @@ import { spawn } from 'node:child_process';
 const CURATED_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'TERM'];
 /** Grace window between SIGTERM and SIGKILL when force-killing on timeout. */
 const SIGKILL_GRACE_MS = 200;
+/**
+ * After SIGKILL, how long to wait for `close` before settling anyway. A
+ * descendant that escaped the process group (setsid) can hold the stdio pipes
+ * open indefinitely, and `close` only fires once they are all closed.
+ */
+const FORCE_SETTLE_MS = 50;
 /** Max stderr we retain — keep it small; renderer only shows tail. */
 const STDERR_CAP_BYTES = 1024;
 function buildEnv(userEnv) {
@@ -61,6 +67,7 @@ export async function execBg(input) {
         let timedOut = false;
         let timeoutTimer = null;
         let killTimer = null;
+        let forceTimer = null;
         const settle = (result) => {
             if (settled)
                 return;
@@ -72,6 +79,10 @@ export async function execBg(input) {
             if (killTimer) {
                 clearTimeout(killTimer);
                 killTimer = null;
+            }
+            if (forceTimer) {
+                clearTimeout(forceTimer);
+                forceTimer = null;
             }
             resolve(result);
         };
@@ -105,14 +116,45 @@ export async function execBg(input) {
             }
             catch { /* ignore */ }
         }
+        // Settle from an exit code (or null for "killed by a signal"). Used by
+        // `close` and, if a descendant keeps the pipes open, by the forced path.
+        const finish = (code) => {
+            if (settled)
+                return;
+            if (timedOut) {
+                settle({ kind: 'timeout', stdout, durationMs: elapsed() });
+                return;
+            }
+            // Our own byte-cap kill is a success with a cut-off body. A command that
+            // really failed on its own (numeric exit code) stays an error.
+            if (code === 0 || (truncated && code === null)) {
+                settle({ kind: 'ok', stdout, truncated, exitCode: 0, durationMs: elapsed() });
+                return;
+            }
+            // Non-zero or killed-by-signal (code === null) → treat as non-zero with
+            // best-effort exit code. -1 signals "killed without numeric exit".
+            const exitCode = typeof code === 'number' ? code : -1;
+            settle({ kind: 'nonzero', stdout, stderr, exitCode, durationMs: elapsed() });
+        };
         // Schedule SIGKILL after SIGTERM grace, clearing any previously scheduled
         // SIGKILL first. Without the clear, a byte-cap kill followed by a wall-time
         // kill (or vice versa) orphans the earlier timer — the SIGKILL we lose
         // reference to fires unconditionally and can't be cancelled by settle().
+        // After SIGKILL, give `close` a moment and then settle regardless: a
+        // setsid descendant holding the pipes would otherwise block it forever.
         const scheduleSigkill = () => {
             if (killTimer)
                 clearTimeout(killTimer);
-            killTimer = setTimeout(() => groupKill(child.pid, 'SIGKILL'), SIGKILL_GRACE_MS);
+            killTimer = setTimeout(() => {
+                groupKill(child.pid, 'SIGKILL');
+                if (forceTimer)
+                    clearTimeout(forceTimer);
+                forceTimer = setTimeout(() => {
+                    child.stdout?.destroy();
+                    child.stderr?.destroy();
+                    finish(null);
+                }, FORCE_SETTLE_MS);
+            }, SIGKILL_GRACE_MS);
         };
         if (child.stdout) {
             child.stdout.on('data', (chunk) => {
@@ -162,22 +204,7 @@ export async function execBg(input) {
                 return;
             settle({ kind: 'spawn-error', message: err.message || String(err.code ?? 'spawn error'), durationMs: elapsed() });
         });
-        child.on('close', (code) => {
-            if (settled)
-                return;
-            if (timedOut) {
-                settle({ kind: 'timeout', stdout, durationMs: elapsed() });
-                return;
-            }
-            if (code === 0) {
-                settle({ kind: 'ok', stdout, truncated, exitCode: 0, durationMs: elapsed() });
-                return;
-            }
-            // Non-zero or killed-by-signal (code === null) → treat as non-zero with
-            // best-effort exit code. -1 signals "killed without numeric exit".
-            const exitCode = typeof code === 'number' ? code : -1;
-            settle({ kind: 'nonzero', stdout, stderr, exitCode, durationMs: elapsed() });
-        });
+        child.on('close', (code) => finish(code));
     });
 }
 //# sourceMappingURL=exec-bg.js.map

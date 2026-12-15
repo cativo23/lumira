@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { realpathSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { buildWidgetEnvelope } from './utils/widget-envelope.js';
 import { readStdin as defaultReadStdin, StdinParseError } from './stdin.js';
 import { parseGitStatus } from './parsers/git.js';
 import { parseTranscript } from './parsers/transcript.js';
@@ -26,25 +27,15 @@ const defaultDeps = {
     getMcpInfo: (cwd) => getMcpInfo(cwd),
     getTermCols: () => getTermCols(),
 };
-/**
- * Build the stdin envelope passed to user-written custom commands (issue #143).
- *
- * Keep this contract minimal and forward-compatible: the `lumira.version`
- * field is the API version a user-script can branch on, and only fields with
- * a stable meaning are exposed. Anything more would couple user scripts to
- * lumira's internal normalisation. Documented as the user-facing contract
- * for the Custom Command widget.
- */
 function buildStdinEnvelope(input, n) {
-    const envelope = {
-        lumira: { version: 1, platform: n.platform },
+    return buildWidgetEnvelope({
+        platform: n.platform,
         model: n.model,
         cwd: n.cwd,
-        context_window: input.context_window ?? null,
-        cost: 'cost' in input ? input.cost ?? null : null,
-        git: { branch: n.gitBranch ?? null },
-    };
-    return JSON.stringify(envelope);
+        contextWindow: input.context_window,
+        cost: 'cost' in input ? input.cost : undefined,
+        gitBranch: n.gitBranch,
+    });
 }
 export async function main(overrides = {}) {
     const deps = { ...defaultDeps, ...overrides };
