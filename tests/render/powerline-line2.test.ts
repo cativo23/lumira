@@ -578,7 +578,7 @@ describe('renderPowerlineLine2', () => {
       // Module-level `c` is truecolor — yellow emits \x1b[38;2;255;255;0m.
       const ctx = ctxWith7dProjection(50, 86400);
       const raw = renderPowerlineLine2(ctx, 'truecolor', null, c);
-      expect(raw).toContain('\x1b[38;2;255;255;0m⚠ ~24h\x1b[0m');
+      expect(raw).toContain('\x1b[38;2;255;255;0m⚠ ~24h\x1b[22;23;24;25;27;39m');
     });
 
     it('attached projection in 7d segment carries inline red ANSI wrap (🔥 tier)', () => {
@@ -589,7 +589,7 @@ describe('renderPowerlineLine2', () => {
       // truecolor red.
       const ctx = ctxWith7dProjection(80, 86400);
       const raw = renderPowerlineLine2(ctx, 'truecolor', null, c);
-      expect(raw).toContain('\x1b[31m🔥 ~6h\x1b[0m');
+      expect(raw).toContain('\x1b[31m🔥 ~6h\x1b[22;23;24;25;27;39m');
     });
 
     it('standalone ⚠ emits TASK_BG', () => {

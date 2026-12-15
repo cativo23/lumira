@@ -7,6 +7,8 @@ import { rgbTo256Index } from '../themes.js';
 // `sep.fg = current.bg, sep.bg = next.bg` to produce the blend effect.
 const RESET = '\x1b[0m';
 const RESET_BG = '\x1b[49m';
+const FULL_RESET = /\x1b\[0?m/g;
+const SOFT_RESET = '\x1b[22;23;24;25;27;39m';
 export const POWERLINE_STYLES = {
     arrow: { sep: '', sepWidth: 1 },
     flame: { sep: '', sepWidth: 1 },
@@ -122,11 +124,16 @@ export function renderPowerline(segments, style, mode, cols) {
     const out = [];
     const body = (seg) => {
         const fg = seg.fg ?? DEFAULT_FG;
-        const parts = [bgEscape(seg.bg, mode), fgEscape(fg, mode), ' '];
+        const fgSeq = fgEscape(fg, mode);
+        // A full reset (\x1b[0m / \x1b[m) in the text would also drop the segment
+        // background, leaving a gap until the next separator. Undo only the
+        // attributes and foreground, then put the segment foreground back.
+        const keepBg = (t) => t.replace(FULL_RESET, SOFT_RESET + fgSeq);
+        const parts = [bgEscape(seg.bg, mode), fgSeq, ' '];
         if (seg.icon) {
-            parts.push(seg.icon, ' ');
+            parts.push(keepBg(seg.icon), ' ');
         }
-        parts.push(seg.text, ' ');
+        parts.push(keepBg(seg.text), ' ');
         return parts.join('');
     };
     if (style.gap) {
