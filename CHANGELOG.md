@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-15
+
 ### Changed
 
 - **BREAKING: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is a token count, like Claude Code's own** (`200000`, `200k`, `1M`; plain numbers below 100K read as 100K and are capped at the model's window). Lumira used to read it as a fill percentage from 1 to 100, which Claude Code never meant: `60` now means a 100K window, not 60%. This only matters if you set the variable somewhere Claude Code does not see, such as a wrapper script around `lumira` — set where Claude Code reads it, Claude Code was already treating `60` as 100K. If you did that, unset it; Claude Code 2.1.336+ already tells lumira the real window. The `k` and `M` suffixes need Claude Code 2.1.304 or later; before that, `200k` was read as 100K.
@@ -759,7 +761,8 @@ First stable release. API is now considered stable under SemVer.
 - GSD session IDs sanitized against path traversal
 - `execFile` used instead of `exec` to prevent shell injection (except terminal width detection where shell redirect is required with procfs-sourced paths)
 
-[Unreleased]: https://github.com/cativo23/lumira/compare/v1.22.1...HEAD
+[Unreleased]: https://github.com/cativo23/lumira/compare/v1.23.0...HEAD
+[1.23.0]: https://github.com/cativo23/lumira/compare/v1.22.1...v1.23.0
 [1.22.1]: https://github.com/cativo23/lumira/compare/v1.22.0...v1.22.1
 [1.22.0]: https://github.com/cativo23/lumira/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/cativo23/lumira/compare/v1.20.1...v1.21.0
