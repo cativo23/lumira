@@ -71,9 +71,11 @@ describe('execBg', () => {
     expect(result.kind).toBe('ok');
   }, 4000);
 
-  it('keeps a real failure that printed more than maxBytes as nonzero', async () => {
+  it('keeps a failure exit code other than 143 as nonzero after a cap kill', async () => {
+    // Deterministic: the code comes from the SIGTERM handler, so it cannot race
+    // the cap kill the way a plain "print a lot, then exit 22" would.
     const result = await execBg({
-      command: ['sh', '-c', 'printf "%0300d" 0; exit 22'],
+      command: ['sh', '-c', 'trap "exit 22" TERM; printf "%0300d" 0; while :; do :; done'],
       timeoutMs: 1500,
       maxBytes: 256,
     });
@@ -95,7 +97,8 @@ describe('execBg', () => {
   }, 4000);
 
   it('stops leftover background processes of the same process group', async () => {
-    const marker = 'sleep 29.123';
+    // Unique per test run so a parallel run's sleeper is never matched or killed.
+    const marker = `sleep 3${process.pid}`;
     try {
       const result = await execBg({
         command: ['sh', '-c', `${marker} & echo hi`],

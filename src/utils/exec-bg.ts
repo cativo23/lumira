@@ -200,7 +200,8 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
     const scheduleSigkill = (): void => {
       if (killTimer) clearTimeout(killTimer);
       killTimer = setTimeout(() => {
-        groupKill(child.pid, 'SIGKILL');
+        if (exited) groupKillOnly(child.pid);
+        else groupKill(child.pid, 'SIGKILL');
         if (forceTimer) clearTimeout(forceTimer);
         forceTimer = setTimeout(() => {
           child.stdout?.destroy();
@@ -214,7 +215,8 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
     // grace must not turn a truncated ok into a timeout.
     const capReached = (): void => {
       if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
-      groupKill(child.pid, 'SIGTERM');
+      if (exited) groupKillOnly(child.pid);
+      else groupKill(child.pid, 'SIGTERM');
       scheduleSigkill();
     };
 
