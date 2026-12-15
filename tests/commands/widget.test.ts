@@ -92,6 +92,19 @@ afterEach(() => {
 // ── enable ─────────────────────────────────────────────────────────────────
 
 describe('lumira widget enable', () => {
+  it('never removes a temp file name that already existed (planted symlink or file)', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({ customWidgets: { enabled: false, commands: [] } }) });
+    vi.mocked(fsMod.writeFileSync).mockImplementation(() => {
+      throw Object.assign(new Error('EEXIST: file already exists'), { code: 'EEXIST' });
+    });
+
+    const result = await runWidgetCommand(argv('enable'));
+
+    expect(result.exitCode).toBe(1);
+    expect(vi.mocked(fsMod.unlinkSync)).not.toHaveBeenCalled();
+    expect(vi.mocked(fsMod.renameSync)).not.toHaveBeenCalled();
+  });
+
   it('writes config.json through a temp file and a rename so a crash cannot truncate it', async () => {
     const { renameSync, written } = makeFs({ [CONFIG_PATH]: JSON.stringify({ customWidgets: { enabled: false, commands: [] } }) });
 
