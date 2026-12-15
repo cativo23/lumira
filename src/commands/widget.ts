@@ -95,7 +95,10 @@ function writeConfigRaw(value: Record<string, unknown>): void {
     writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     renameSync(tmp, target);
   } catch (e) {
-    try { unlinkSync(tmp); } catch { /* never created */ }
+    // EEXIST means the name belongs to someone else: never remove it.
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+      try { unlinkSync(tmp); } catch { /* never created */ }
+    }
     throw e;
   }
 }
