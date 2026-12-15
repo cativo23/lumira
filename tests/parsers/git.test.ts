@@ -27,6 +27,29 @@ describe('parseGitStatus', () => {
     }
   });
 
+  it('strips bidi and zero-width characters from a cached branch', async () => {
+    const poisoned = { branch: '\u202Emain\u200b', staged: 0, modified: 0, untracked: 0 };
+    const spy = vi.spyOn(cacheUtils, 'readTtlCache').mockReturnValue(poisoned);
+    try {
+      expect((await parseGitStatus('/bidi-branch', vi.fn())).branch).toBe('main');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([['negative', -1], ['fractional', 1.5]])('treats a cached %s count as a miss', async (_n, bad) => {
+    const spy = vi.spyOn(cacheUtils, 'readTtlCache').mockReturnValue({ branch: 'x', staged: bad, modified: 0, untracked: 0 });
+    const write = vi.spyOn(cacheUtils, 'writeTtlCache').mockImplementation(() => {});
+    try {
+      const exec = vi.fn().mockResolvedValueOnce('main').mockResolvedValueOnce('');
+      expect((await parseGitStatus('/bad-count', exec)).branch).toBe('main');
+      expect(exec).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it('treats a cached entry with the wrong shape as a miss', async () => {
     const spy = vi.spyOn(cacheUtils, 'readTtlCache').mockReturnValue({ branch: 5, staged: 'x' });
     const write = vi.spyOn(cacheUtils, 'writeTtlCache').mockImplementation(() => {});

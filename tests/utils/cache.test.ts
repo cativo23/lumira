@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, utimesSync, existsSync, chmodSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -40,6 +40,26 @@ describe('TTL cache', () => {
       writeTtlCache('k', { x: 1 }, dir);
       expect(existsSync(join(target, 'k.json'))).toBe(false);
       expect(readTtlCache('k', dir)).toBeNull();
+    });
+
+    it('says why under LUMIRA_DEBUG when it refuses the directory', async () => {
+      const prev = process.env['LUMIRA_DEBUG'];
+      process.env['LUMIRA_DEBUG'] = '1';
+      vi.resetModules();
+      const written: string[] = [];
+      vi.spyOn(process.stderr, 'write').mockImplementation((c: string | Uint8Array) => { written.push(String(c)); return true; });
+      try {
+        const cacheDir = join(dir, `lumira-${uid}`);
+        mkdirSync(cacheDir, { recursive: true });
+        chmodSync(cacheDir, 0o777);
+        const fresh = await import('../../src/utils/cache.js');
+        expect(fresh.readTtlCache('k', dir)).toBeNull();
+        expect(written.join('')).toMatch(/not private/);
+      } finally {
+        vi.restoreAllMocks();
+        if (prev === undefined) delete process.env['LUMIRA_DEBUG'];
+        else process.env['LUMIRA_DEBUG'] = prev;
+      }
     });
 
     it('tightens nothing and still serves a private directory it created', () => {
