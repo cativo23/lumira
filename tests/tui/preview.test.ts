@@ -44,4 +44,11 @@ describe('buildPreview', () => {
     expect(full).toMatch(/\$\d+\.\d+\/h/);
     expect(balanced).not.toMatch(/\$\d+\.\d+\/h/);
   });
+
+  it('explains the compact warning as tokens before the real window, not a fixed 84%', () => {
+    const out = buildPreview({ preset: 'full', icons: 'none' });
+    expect(out).not.toContain('~84% on Claude Code');
+    expect(out).toMatch(/10K tokens/);
+    expect(out).toContain('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+  });
 });
