@@ -30,6 +30,9 @@ import type { CustomCommand } from '../types.js';
 
 // ── constants ──────────────────────────────────────────────────────────────
 
+// Anything echoed to the user's terminal that came from a widget or a pasted config.
+const printable = (text: string): string => text.split('\n').map(stripUntrustedText).join('\n');
+
 const CONFIG_FILE = 'config.json';
 const CONFIG_DIR = join('.config', 'lumira');
 
@@ -192,7 +195,7 @@ async function cmdList(name: string): Promise<Result> {
     const refresh = `${cmd.refreshMs}ms`.padEnd(10);
     const tiers = (cmd.valueMap ? `${cmd.valueMap.length}` : '-').padEnd(7);
     const desc = (cmd.description ?? '').slice(0, 30).padEnd(30);
-    const cmdStr = cmd.command.join(' ');
+    const cmdStr = printable(cmd.command.join(' '));
     return `${id} ${line} ${refresh} ${tiers} ${desc} ${cmdStr}`;
   });
 
@@ -240,10 +243,8 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
     cwd: cmd.cwd,
   });
 
-  const printable = (text: string): string => text.split('\n').map(stripUntrustedText).join('\n');
-
   const lines: string[] = [
-    `Command: ${cmd.command.join(' ')}`,
+    `Command: ${printable(cmd.command.join(' '))}`,
     `Duration: ${result.durationMs}ms`,
   ];
 
@@ -289,7 +290,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
     if (result.stdout) lines.push(`Stdout (partial):\n${printable(result.stdout)}`);
   } else {
     // spawn-error
-    lines.push(`Exit: spawn-error — ${(result as { kind: 'spawn-error'; message: string; durationMs: number }).message}`);
+    lines.push(`Exit: spawn-error — ${printable((result as { kind: 'spawn-error'; message: string; durationMs: number }).message)}`);
   }
 
   return ok(lines.join('\n') + '\n');
@@ -315,7 +316,8 @@ async function cmdLogs(): Promise<Result> {
     const dateStr = capturedAt > 0
       ? new Date(capturedAt).toLocaleString()
       : 'unknown';
-    const truncated = text.length > 100 ? text.slice(0, 100) + '…' : text;
+    const clean = printable(text);
+    const truncated = clean.length > 100 ? clean.slice(0, 100) + '…' : clean;
 
     lines.push(`id: ${id}`);
     lines.push(`  state:      ${state}`);

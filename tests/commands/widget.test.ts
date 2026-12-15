@@ -317,6 +317,20 @@ describe('lumira widget test', () => {
     expect(result.output).toMatch(/42/); // duration
   });
 
+  it('never prints terminal escapes from the configured command in list or test', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'sneaky', command: ['sh', '-c', 'echo\x1b[2K\rhi'], line: 1, refreshMs: 5000 }] },
+    }) });
+    vi.mocked(execBg).mockResolvedValueOnce({ kind: 'ok', stdout: 'x', truncated: false, exitCode: 0, durationMs: 1 });
+
+    const listed = await runWidgetCommand(argv('list'));
+    const tested = await runWidgetCommand(argv('test', 'sneaky'));
+
+    for (const out of [listed.output, tested.output]) {
+      expect(out).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    }
+  });
+
   it('never echoes terminal escapes or control characters from the widget output', async () => {
     makeFs({ [CONFIG_PATH]: JSON.stringify({
       customCommands: { enabled: true, commands: [{ id: 'evil', command: ['x'], line: 1, refreshMs: 5000 }] },
@@ -503,6 +517,17 @@ describe('lumira widget logs', () => {
     expect(result.output).toMatch(/my-widget/);
     expect(result.output).toMatch(/hello world/);
     expect(result.output).toMatch(/ok/);
+  });
+
+  it('never prints terminal escapes from cached widget text', async () => {
+    makeFs({ [CACHE_PATH]: JSON.stringify({
+      evil: { text: 'ok\x1b]52;c;aGk=\x07\x1b[2Jdone', capturedAt: 1716500000000, state: 'ok' },
+    }) });
+
+    const result = await runWidgetCommand(argv('logs'));
+
+    expect(result.output).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    expect(result.output).toContain('done');
   });
 
   it('truncates long text to 100 chars in logs output', async () => {
