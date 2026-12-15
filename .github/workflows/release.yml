@@ -55,7 +55,7 @@ jobs:
       - name: Bundle size guard
         env:
           # Measures only shipped .js (maps + .d.ts excluded from the npm
-          # package via package.json files allowlist). ~285 KB JS; ceiling 405 KB.
+          # package via package.json files allowlist). ~401 KB JS; ceiling 405 KB.
           CEILING: '414720'
         run: |
           SIZE=$(find dist -name '*.js' -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
