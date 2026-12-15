@@ -70,10 +70,11 @@ export function stripAnsi(str) {
 // sequences first, then whatever control characters remain (a bare ESC, BEL,
 // BS, the C1 range incl. 0x9b CSI, bidi and zero-width characters, but not the
 // joiners emoji need). Tabs become spaces; other line breaks must be collapsed
-// by the caller beforehand, they are removed here.
+// by the caller beforehand, they are removed here. The result is trimmed so
+// whitespace that only separated a removed sequence from the text is dropped too.
 export function stripUntrustedText(str) {
     return stripAnsi(str.replace(/\t/g, ' '))
-        .replace(/[\x00-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g, '');
+        .replace(/[\x00-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g, '').trim();
 }
 export function detectColorMode() {
     const colorterm = (process.env['COLORTERM'] ?? '').toLowerCase();

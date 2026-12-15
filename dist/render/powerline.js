@@ -8,7 +8,7 @@ import { rgbTo256Index } from '../themes.js';
 const RESET = '\x1b[0m';
 const RESET_BG = '\x1b[49m';
 const SGR = /\x1b\[([0-9;]*)m/g;
-const SOFT_RESET = '\x1b[22;23;24;25;27;39m';
+const SOFT_RESET = '\x1b[22;23;24;25;27;28;29;39;55m';
 export const POWERLINE_STYLES = {
     arrow: { sep: '', sepWidth: 1 },
     flame: { sep: '', sepWidth: 1 },
