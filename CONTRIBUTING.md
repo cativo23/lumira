@@ -87,7 +87,7 @@ Open a PR against `main` using the theme template (`?template=theme.md` in the U
 
 - Strict mode (`tsconfig.json` is the source of truth — don't relax it).
 - ESM only (`type: "module"` in package.json).
-- **Zero runtime dependencies** is a hard rule. devDependencies are fine; runtime deps are a non-starter. The whole point of lumira is that it runs anywhere with Node 18+.
+- **Zero runtime dependencies** is a hard rule. devDependencies are fine; runtime deps are a non-starter. The whole point of lumira is that it runs anywhere with Node 22+.
 - TDD: tests for new behavior land in the same PR as the code. Bug fixes land with a regression test that proves the bug.
 
 ## Getting code review
