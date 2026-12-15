@@ -56,6 +56,9 @@ const FORCE_SETTLE_MS = 50;
  */
 const EXIT_DRAIN_MS = 100;
 
+/** Conventional exit status of a process that handled our SIGTERM: 128 + 15. */
+const SIGTERM_EXIT = 143;
+
 /** Max stderr we retain — keep it small; renderer only shows tail. */
 const STDERR_CAP_BYTES = 1024;
 
@@ -92,6 +95,16 @@ function groupKill(pid: number | undefined, signal: NodeJS.Signals): void {
       /* already gone */
     }
   }
+}
+
+/**
+ * Kill what is left in the child's process group once the child itself has
+ * exited. Group-only: after exit the pid may be recycled, so never fall back
+ * to signalling the bare pid.
+ */
+function groupKillOnly(pid: number | undefined): void {
+  if (typeof pid !== 'number' || !Number.isFinite(pid)) return;
+  try { process.kill(-pid, 'SIGKILL'); } catch { /* group already empty */ }
 }
 
 export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
@@ -163,10 +176,12 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
         settle({ kind: 'timeout', stdout, durationMs: elapsed() });
         return;
       }
-      // Our own byte-cap kill is a success with a cut-off body, whatever the
-      // command does with the SIGTERM (die from it, or trap it and exit with
-      // a number): the cap is a limit lumira imposed, not a failure.
-      if (code === 0 || truncated) {
+      // Our own byte-cap kill is a success with a cut-off body: the command
+      // died from our SIGTERM (code null) or handled it the conventional way
+      // (exit 143 = 128 + SIGTERM, as a JVM or a shell trap does). Any other
+      // number is the command failing on its own, even if it had already
+      // printed past the cap.
+      if (code === 0 || (truncated && (code === null || code === SIGTERM_EXIT))) {
         settle({ kind: 'ok', stdout, truncated, exitCode: 0, durationMs: elapsed() });
         return;
       }
@@ -206,14 +221,17 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
     if (child.stdout) {
       child.stdout.on('data', (chunk: Buffer) => {
         if (truncated) return;
+        // Output that exactly fills the cap is not truncated until more
+        // arrives, so a command that prints maxBytes and ends isn't marked cut.
+        if (stdoutBytes >= input.maxBytes) {
+          truncated = true;
+          capReached();
+          return;
+        }
         const remaining = input.maxBytes - stdoutBytes;
         if (chunk.length <= remaining) {
           stdout += chunk.toString('utf8');
           stdoutBytes += chunk.length;
-          if (stdoutBytes >= input.maxBytes) {
-            truncated = true;
-            capReached();
-          }
         } else {
           stdout += chunk.slice(0, remaining).toString('utf8');
           stdoutBytes = input.maxBytes;
@@ -258,6 +276,7 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
       if (settled || forceTimer) return;
       if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
       forceTimer = setTimeout(() => {
+        groupKillOnly(child.pid);
         child.stdout?.destroy();
         child.stderr?.destroy();
         finish(exitCode);

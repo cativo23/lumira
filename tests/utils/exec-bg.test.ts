@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,12 +64,53 @@ describe('execBg', () => {
 
   it('lets the byte-cap result win over a shorter wall-clock timeout when SIGTERM is ignored', async () => {
     const result = await execBg({
-      command: ['sh', '-c', 'trap "" TERM; while :; do printf xxxxxxxx; sleep 0.01; done'],
+      command: ['sh', '-c', 'trap "" TERM; printf xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; while :; do sleep 1; done'],
       timeoutMs: 100,
       maxBytes: 16,
     });
     expect(result.kind).toBe('ok');
   }, 4000);
+
+  it('keeps a real failure that printed more than maxBytes as nonzero', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'printf "%0300d" 0; exit 22'],
+      timeoutMs: 1500,
+      maxBytes: 256,
+    });
+    expect(result.kind).toBe('nonzero');
+    if (result.kind === 'nonzero') expect(result.exitCode).toBe(22);
+  }, 4000);
+
+  it('does not call output of exactly maxBytes truncated when the command ends on its own', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'printf 0123456789abcdef'],
+      timeoutMs: 1500,
+      maxBytes: 16,
+    });
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') {
+      expect(result.truncated).toBe(false);
+      expect(result.stdout).toBe('0123456789abcdef');
+    }
+  }, 4000);
+
+  it('stops leftover background processes of the same process group', async () => {
+    const marker = 'sleep 29.123';
+    try {
+      const result = await execBg({
+        command: ['sh', '-c', `${marker} & echo hi`],
+        timeoutMs: 1500,
+        maxBytes: 1024,
+      });
+      expect(result.kind).toBe('ok');
+      await new Promise(r => setTimeout(r, 150));
+      let alive = true;
+      try { execFileSync('pgrep', ['-f', marker], { stdio: 'ignore' }); } catch { alive = false; }
+      expect(alive).toBe(false);
+    } finally {
+      try { execFileSync('pkill', ['-f', marker], { stdio: 'ignore' }); } catch { /* none left */ }
+    }
+  }, 6000);
 
   it('keeps the real exit code when a descendant holds the pipes after the command exits', async () => {
     const start = Date.now();
