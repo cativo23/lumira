@@ -98,7 +98,7 @@ function defaultCachePath(): string {
 // wait on disk IO. This parser only ever reads.
 
 /** Stat-based world-writable check. Returns true ⇒ unsafe, caller aborts. */
-function isWorldWritable(path: string): boolean {
+export function isWorldWritable(path: string): boolean {
   try {
     const s = statSync(path);
     return (s.mode & 0o002) !== 0;

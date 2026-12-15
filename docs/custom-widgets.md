@@ -48,7 +48,7 @@ Add a `customWidgets` block to `~/.config/lumira/config.json`:
 | `onError` | What to show on non-zero exit: `hide` (default), `placeholder`, `output`, or `stale` |
 | `onTimeout` | What to show on timeout: same options as `onError`, defaults to `hide` |
 | `timeoutMs` | Max execution time in ms (clamped to 2000) |
-| `maxBytes` | Max stdout bytes captured (clamped to 4096) |
+| `maxBytes` | Max stdout bytes captured (clamped to 4096). A command that prints more than that is stopped and its output is shown cut off with a trailing `…` (one that prints exactly `maxBytes` and then keeps running is not stopped by the cap, it ends at `timeoutMs`) — not treated as an error, and a `valueMap` won't match a cut-off number |
 | `ansi` | Set `true` to pass through ANSI escape sequences from the command (disables `color` and `valueMap` — see below) |
 
 `command` must be an argv array (`["git", "status", "--short"]`). Shell strings with pipes or redirects are not supported — wrap them in a script if needed.
@@ -81,7 +81,7 @@ A widget whose command prints a bare number (optionally with a trailing `%`) can
 - If the output doesn't parse as numeric, or no tier matches (a value above every `lt` with no catch-all), the widget falls back to plain text + its static `label`/`color` — exactly like a widget with no `valueMap` at all.
 - `valueMap` is ignored entirely when `ansi: true` — an ANSI-passthrough widget already owns its own colors.
 - **Limits**: up to 12 tiers per widget (a catch-all always keeps its slot even past that cap — the 11 smallest bounded tiers survive instead, not the catch-all being dropped); each `icon` is capped at 16 characters.
-- **Debugging a tier that isn't matching**: `lumira widget test <id>` runs the command once and prints the parsed value and which tier it matched (or why it didn't) — this is the intended diagnostic; `valueMap` parsing never warns to stderr on a malformed value.
+- **Debugging a tier that isn't matching**: `lumira widget test <id>` runs the command once (with a sample stdin envelope: the same fields as the real one, but `model` is a placeholder and `context_window`, `cost` and `git.branch` are `null`) and prints the parsed value and which tier it matched (or why it didn't) — this is the intended diagnostic; `valueMap` parsing never warns to stderr on a malformed value.
 
 ## CLI subcommands
 
@@ -89,7 +89,7 @@ A widget whose command prints a bare number (optionally with a trailing `%`) can
 lumira widget list          # list configured widgets, their status, and tier count
 lumira widget enable        # enable the custom widgets feature
 lumira widget disable       # disable the custom widgets feature
-lumira widget test <id>     # run a widget immediately, print output + matched tier
+lumira widget test <id>     # run a widget immediately, print output + matched tier (refuses if config.json is world-writable, like the statusline)
 lumira widget logs          # show recent execution logs
 ```
 

@@ -17,10 +17,14 @@
  * - Return type: Promise<{ output: string; exitCode: number }> so the
  *   dispatcher can set process.exitCode.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execBg } from '../utils/exec-bg.js';
+import { buildWidgetEnvelope } from '../utils/widget-envelope.js';
+import { writeTarget } from '../utils/json-file.js';
+import { isWorldWritable } from '../parsers/custom-commands.js';
 import { createColors, stripUntrustedText } from '../render/colors.js';
 import { loadConfig, resolveWidgetsKey } from '../config.js';
 import { parseWidgetValue, matchValueTier } from '../render/value-map.js';
@@ -82,8 +86,21 @@ function readConfigRaw(): Record<string, unknown> {
  */
 function writeConfigRaw(value: Record<string, unknown>): void {
   const p = configPath();
-  mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+  const target = writeTarget(p);
+  mkdirSync(dirname(target), { recursive: true });
+  // Exclusive create under a unique name: a pre-planted symlink or file at a
+  // predictable temp path must never be written through or reused.
+  const tmp = `${target}.${randomBytes(8).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    renameSync(tmp, target);
+  } catch (e) {
+    // EEXIST means the name belongs to someone else: never remove it.
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+      try { unlinkSync(tmp); } catch { /* never created */ }
+    }
+    throw e;
+  }
 }
 
 /**
@@ -233,6 +250,16 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
     );
   }
 
+  // The real render refuses to run any widget while config.json is
+  // world-writable (anyone could have injected a command); a diagnostic that
+  // runs it anyway would report output the statusline never produces.
+  if (isWorldWritable(configPath())) {
+    return fail(
+      `lumira ${name} test: ${configPath()} is world-writable, so the statusline will not run any widget.\n`
+      + `Fix it with: chmod o-w ${configPath()}\n`,
+    );
+  }
+
   // Pass env/cwd exactly like custom-refresh.ts does for the real background
   // run — omitting them here would let `widget test` print a different
   // value than the widget actually renders (e.g. a command reading $FOO or
@@ -244,6 +271,8 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
     maxBytes: cmd.maxBytes,
     env: cmd.env,
     cwd: cmd.cwd,
+    // Same contract as the real refresh; what CC would send is unknown here.
+    stdin: buildWidgetEnvelope({ platform: 'claude-code', model: 'widget test', cwd: process.cwd(), contextWindow: undefined, cost: undefined, gitBranch: undefined }),
   });
 
   const lines: string[] = [
@@ -253,6 +282,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
 
   if (result.kind === 'ok') {
     lines.push(`Exit: 0 (ok)`);
+    if (result.truncated) lines.push(`Truncated: output reached maxBytes (${cmd.maxBytes}); anything more was dropped and the command was stopped if still running. The statusline shows it with a trailing …`);
     lines.push(`Output:\n${printable(result.stdout) || '(empty)'}`);
     // valueMap diagnostics — this is the intended debugging surface for
     // "why didn't my tier match", since config parsing never warns to
@@ -271,7 +301,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
         // directly would report "not numeric" for output the renderer's tier
         // DOES match (e.g. colorized by the command itself, or with a
         // trailing newline).
-        const sanitized = stripUntrustedText(toSingleLine(result.stdout));
+        const sanitized = stripUntrustedText(toSingleLine(result.stdout) + (result.truncated ? '…' : ''));
         const parsedValue = parseWidgetValue(sanitized);
         if (parsedValue === null) {
           lines.push(`Parsed value: not numeric (valueMap will not apply — static label/color used instead)`);

@@ -42,6 +42,23 @@ const CURATED_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'TERM'
 /** Grace window between SIGTERM and SIGKILL when force-killing on timeout. */
 const SIGKILL_GRACE_MS = 200;
 
+/**
+ * After SIGKILL, how long to wait for `close` before settling anyway. A
+ * descendant that escaped the process group (setsid) can hold the stdio pipes
+ * open indefinitely, and `close` only fires once they are all closed.
+ */
+const FORCE_SETTLE_MS = 50;
+
+/**
+ * After the direct child has exited, how long to wait for its pipes to drain
+ * and `close` to fire. Past that a descendant is holding them, and we settle
+ * with the exit code we already have.
+ */
+const EXIT_DRAIN_MS = 100;
+
+/** Conventional exit status of a process that handled our SIGTERM: 128 + 15. */
+const SIGTERM_EXIT = 143;
+
 /** Max stderr we retain — keep it small; renderer only shows tail. */
 const STDERR_CAP_BYTES = 1024;
 
@@ -80,6 +97,16 @@ function groupKill(pid: number | undefined, signal: NodeJS.Signals): void {
   }
 }
 
+/**
+ * Kill what is left in the child's process group once the child itself has
+ * exited. Group-only: after exit the pid may be recycled, so never fall back
+ * to signalling the bare pid.
+ */
+function groupKillOnly(pid: number | undefined): void {
+  if (typeof pid !== 'number' || !Number.isFinite(pid)) return;
+  try { process.kill(-pid, 'SIGKILL'); } catch { /* group already empty */ }
+}
+
 export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
   const start = Date.now();
   const elapsed = (): number => Date.now() - start;
@@ -102,12 +129,17 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
     let timedOut = false;
     let timeoutTimer: NodeJS.Timeout | null = null;
     let killTimer: NodeJS.Timeout | null = null;
+    let forceTimer: NodeJS.Timeout | null = null;
+    /** Set once the direct child has exited (its `exit` event), even if `close` is still pending. */
+    let exited = false;
+    let exitCode: number | null = null;
 
     const settle = (result: ExecBgResult): void => {
       if (settled) return;
       settled = true;
       if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
       if (killTimer) { clearTimeout(killTimer); killTimer = null; }
+      if (forceTimer) { clearTimeout(forceTimer); forceTimer = null; }
       resolve(result);
     };
 
@@ -136,33 +168,77 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
       try { child.stdin.end(); } catch { /* ignore */ }
     }
 
+    // Settle from an exit code (or null for "killed by a signal"). Used by
+    // `close` and, if a descendant keeps the pipes open, by the forced path.
+    const finish = (code: number | null): void => {
+      if (settled) return;
+      if (timedOut) {
+        settle({ kind: 'timeout', stdout, durationMs: elapsed() });
+        return;
+      }
+      // Our own byte-cap kill is a success with a cut-off body: the command
+      // died from our SIGTERM (code null) or handled it the conventional way
+      // (exit 143 = 128 + SIGTERM, as a JVM or a shell trap does). Any other
+      // number is the command failing on its own, even if it had already
+      // printed past the cap.
+      if (code === 0 || (truncated && (code === null || code === SIGTERM_EXIT))) {
+        settle({ kind: 'ok', stdout, truncated, exitCode: 0, durationMs: elapsed() });
+        return;
+      }
+      // Non-zero or killed-by-signal (code === null) → treat as non-zero with
+      // best-effort exit code. -1 signals "killed without numeric exit".
+      const exitCode = typeof code === 'number' ? code : -1;
+      settle({ kind: 'nonzero', stdout, stderr, exitCode, durationMs: elapsed() });
+    };
+
     // Schedule SIGKILL after SIGTERM grace, clearing any previously scheduled
     // SIGKILL first. Without the clear, a byte-cap kill followed by a wall-time
     // kill (or vice versa) orphans the earlier timer — the SIGKILL we lose
     // reference to fires unconditionally and can't be cancelled by settle().
+    // After SIGKILL, give `close` a moment and then settle regardless: a
+    // setsid descendant holding the pipes would otherwise block it forever.
     const scheduleSigkill = (): void => {
       if (killTimer) clearTimeout(killTimer);
-      killTimer = setTimeout(() => groupKill(child.pid, 'SIGKILL'), SIGKILL_GRACE_MS);
+      killTimer = setTimeout(() => {
+        if (exited) groupKillOnly(child.pid);
+        else groupKill(child.pid, 'SIGKILL');
+        if (forceTimer) clearTimeout(forceTimer);
+        forceTimer = setTimeout(() => {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          finish(exited ? exitCode : null);
+        }, FORCE_SETTLE_MS);
+      }, SIGKILL_GRACE_MS);
+    };
+
+    // The cap result is final: a wall-clock timeout firing during the SIGKILL
+    // grace must not turn a truncated ok into a timeout.
+    const capReached = (): void => {
+      if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+      if (exited) groupKillOnly(child.pid);
+      else groupKill(child.pid, 'SIGTERM');
+      scheduleSigkill();
     };
 
     if (child.stdout) {
       child.stdout.on('data', (chunk: Buffer) => {
         if (truncated) return;
+        // Output that exactly fills the cap is not truncated until more
+        // arrives, so a command that prints maxBytes and ends isn't marked cut.
+        if (stdoutBytes >= input.maxBytes) {
+          truncated = true;
+          capReached();
+          return;
+        }
         const remaining = input.maxBytes - stdoutBytes;
         if (chunk.length <= remaining) {
           stdout += chunk.toString('utf8');
           stdoutBytes += chunk.length;
-          if (stdoutBytes >= input.maxBytes) {
-            truncated = true;
-            groupKill(child.pid, 'SIGTERM');
-            scheduleSigkill();
-          }
         } else {
           stdout += chunk.slice(0, remaining).toString('utf8');
           stdoutBytes = input.maxBytes;
           truncated = true;
-          groupKill(child.pid, 'SIGTERM');
-          scheduleSigkill();
+          capReached();
         }
       });
       child.stdout.on('error', () => { /* ignore */ });
@@ -193,20 +269,22 @@ export async function execBg(input: ExecBgInput): Promise<ExecBgResult> {
       settle({ kind: 'spawn-error', message: err.message || String(err.code ?? 'spawn error'), durationMs: elapsed() });
     });
 
-    child.on('close', (code: number | null) => {
-      if (settled) return;
-      if (timedOut) {
-        settle({ kind: 'timeout', stdout, durationMs: elapsed() });
-        return;
-      }
-      if (code === 0) {
-        settle({ kind: 'ok', stdout, truncated, exitCode: 0, durationMs: elapsed() });
-        return;
-      }
-      // Non-zero or killed-by-signal (code === null) → treat as non-zero with
-      // best-effort exit code. -1 signals "killed without numeric exit".
-      const exitCode = typeof code === 'number' ? code : -1;
-      settle({ kind: 'nonzero', stdout, stderr, exitCode, durationMs: elapsed() });
+    // The direct child is gone but `close` waits for every holder of its pipes.
+    // Give the pipes a moment to drain, then settle with the real exit code
+    // instead of letting a lingering descendant turn it into a timeout.
+    child.on('exit', (code: number | null) => {
+      exited = true;
+      exitCode = code;
+      if (settled || forceTimer) return;
+      if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+      forceTimer = setTimeout(() => {
+        groupKillOnly(child.pid);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(exitCode);
+      }, EXIT_DRAIN_MS);
     });
+
+    child.on('close', (code: number | null) => finish(code));
   });
 }

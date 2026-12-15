@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,15 +27,117 @@ describe('execBg', () => {
       timeoutMs: 1500,
       maxBytes: 100,
     });
-    // We may either receive 'ok' (exit 0 after kill on some platforms) or 'nonzero'.
-    expect(['ok', 'nonzero']).toContain(result.kind);
+    // A byte-cap kill is a success with a cut-off body, never an error: the
+    // renderer hides `nonzero` results under onError:'hide'.
+    expect(result.kind).toBe('ok');
     if (result.kind === 'ok') {
       expect(result.truncated).toBe(true);
       expect(result.stdout.length).toBe(100);
-    } else if (result.kind === 'nonzero') {
-      expect(result.stdout.length).toBe(100);
     }
   }, 3000);
+
+  it('settles after the kill grace even when a setsid descendant keeps the pipe open', async () => {
+    const holder = "require('child_process').spawn('sleep',['3'],{detached:true,stdio:['ignore','inherit','ignore']}); setInterval(() => {}, 1000)";
+    const start = Date.now();
+    const result = await execBg({ command: ['node', '-e', holder], timeoutMs: 200, maxBytes: 1024 });
+    expect(Date.now() - start).toBeLessThan(1500);
+    expect(result.kind).toBe('timeout');
+  }, 6000);
+
+  it('settles on a byte-cap kill even when a setsid descendant keeps the pipe open', async () => {
+    const holder = "require('child_process').spawn('sleep',['3'],{detached:true,stdio:['ignore','inherit','ignore']}); setInterval(() => process.stdout.write('x'.repeat(1000)), 5)";
+    const start = Date.now();
+    const result = await execBg({ command: ['node', '-e', holder], timeoutMs: 1800, maxBytes: 100 });
+    expect(Date.now() - start).toBeLessThan(1500);
+    expect(result.kind).toBe('ok');
+  }, 6000);
+
+  it('still reports a cap kill as ok when the command traps SIGTERM and exits with a number', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'trap "exit 143" TERM; while :; do printf xxxxxxxx; sleep 0.01; done'],
+      timeoutMs: 1500,
+      maxBytes: 16,
+    });
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') expect(result.truncated).toBe(true);
+  }, 4000);
+
+  it('lets the byte-cap result win over a shorter wall-clock timeout when SIGTERM is ignored', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'trap "" TERM; printf xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; while :; do sleep 1; done'],
+      timeoutMs: 100,
+      maxBytes: 16,
+    });
+    expect(result.kind).toBe('ok');
+  }, 4000);
+
+  it('keeps a failure exit code other than 143 as nonzero after a cap kill', async () => {
+    // Deterministic: the code comes from the SIGTERM handler, so it cannot race
+    // the cap kill the way a plain "print a lot, then exit 22" would.
+    const result = await execBg({
+      command: ['sh', '-c', 'trap "exit 22" TERM; printf "%0300d" 0; while :; do :; done'],
+      timeoutMs: 1500,
+      maxBytes: 256,
+    });
+    expect(result.kind).toBe('nonzero');
+    if (result.kind === 'nonzero') expect(result.exitCode).toBe(22);
+  }, 4000);
+
+  it('does not call output of exactly maxBytes truncated when the command ends on its own', async () => {
+    const result = await execBg({
+      command: ['sh', '-c', 'printf 0123456789abcdef'],
+      timeoutMs: 1500,
+      maxBytes: 16,
+    });
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') {
+      expect(result.truncated).toBe(false);
+      expect(result.stdout).toBe('0123456789abcdef');
+    }
+  }, 4000);
+
+  it('stops leftover background processes of the same process group', async () => {
+    // Unique per test run so a parallel run's sleeper is never matched or killed.
+    const marker = `sleep 3${process.pid}`;
+    try {
+      const result = await execBg({
+        command: ['sh', '-c', `${marker} & echo hi`],
+        timeoutMs: 1500,
+        maxBytes: 1024,
+      });
+      expect(result.kind).toBe('ok');
+      await new Promise(r => setTimeout(r, 150));
+      let alive = true;
+      try { execFileSync('pgrep', ['-f', marker], { stdio: 'ignore' }); } catch { alive = false; }
+      expect(alive).toBe(false);
+    } finally {
+      try { execFileSync('pkill', ['-f', marker], { stdio: 'ignore' }); } catch { /* none left */ }
+    }
+  }, 6000);
+
+  it('keeps the real exit code when a descendant holds the pipes after the command exits', async () => {
+    const start = Date.now();
+    const result = await execBg({
+      command: ['sh', '-c', 'setsid sleep 3 & exit 3'],
+      timeoutMs: 1500,
+      maxBytes: 1024,
+    });
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(result.kind).toBe('nonzero');
+    if (result.kind === 'nonzero') expect(result.exitCode).toBe(3);
+  }, 6000);
+
+  it('reports ok for a command that exits 0 while a descendant holds the pipes', async () => {
+    const start = Date.now();
+    const result = await execBg({
+      command: ['sh', '-c', 'setsid sleep 3 & echo hi'],
+      timeoutMs: 1500,
+      maxBytes: 1024,
+    });
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') expect(result.stdout.trim()).toBe('hi');
+  }, 6000);
 
   it('returns timeout when wall-clock exceeded', async () => {
     const start = Date.now();

@@ -15,7 +15,7 @@ function defaultCachePath() {
 // src/commands/custom-refresh.ts) so the renderer process never has to
 // wait on disk IO. This parser only ever reads.
 /** Stat-based world-writable check. Returns true ⇒ unsafe, caller aborts. */
-function isWorldWritable(path) {
+export function isWorldWritable(path) {
     try {
         const s = statSync(path);
         return (s.mode & 0o002) !== 0;
