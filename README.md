@@ -93,7 +93,7 @@ See [`docs/competitive-comparison.md`](docs/competitive-comparison.md) for the f
 
 ## Requirements
 
-- **Node ≥18**
+- **Node ≥22**
 - **Nerd Font** (recommended) — for branch, folder, model, and spinner icons. **Use a recent build (Nerd Fonts v3.0+);** some indicators use newer Material Design Icons codepoints (e.g. the extended-thinking glyph `U+F09D1`) that older font releases render as a blank/tofu cell. Falls back to plain glyphs via `icons: emoji` or `icons: none`.
 - **Truecolor terminal** (for themes / powerline) — auto-detected via `COLORTERM=truecolor`. 256-color terminals get a nearest-index projection; named-ANSI terminals fall back to default colors silently.
 
@@ -106,7 +106,7 @@ See [`docs/competitive-comparison.md`](docs/competitive-comparison.md) for the f
 - **7 hand-curated themes** — `dracula`, `nord`, `tokyo-night`, `catppuccin`, `monokai`, `gruvbox`, `solarized`. WCAG AA contrast guaranteed in CI.
 - **Token + cost metrics** — input/output counts, speed (tok/s), $ total + burn rate ($/h), cache hit rate.
 - **Auto-fits at <70 cols** — switches from 3-line custom mode to single-line minimal automatically.
-- **Zero runtime dependencies** — Node 18+ only.
+- **Zero runtime dependencies** — Node 22+ only.
 - **Dual-platform** — Claude Code and Qwen Code share the same config.
 
 <details>

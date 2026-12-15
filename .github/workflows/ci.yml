@@ -12,20 +12,53 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  # The tests run on Linux with every supported Node (engines is >=22). macOS
+  # and Windows are not here: GitHub gave the macOS legs no runner (cancelled
+  # after 15 min, no step ran) and the Windows suite still has failures. The
+  # guards below (coverage floors, type check, dist drift, bundle size, theme
+  # contrast) depend on GNU tools or are platform-independent, so they run once.
+  matrix:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: [22, 24]
+    defaults:
+      run:
+        shell: bash
+    env:
+      PRIMARY: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 22 }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
       - run: npm ci
+      - run: npm run build
+      - name: Tests
+        if: env.PRIMARY != 'true'
+        run: npm test
       # Coverage thresholds enforced via vitest.config.ts. A drop below
       # the configured floors (lines 87, statements 85, branches 75,
       # functions 80) fails this step.
-      - run: npm run test:coverage
-      - run: npm run lint
-      - run: npm run build
+      - name: Tests with coverage
+        if: env.PRIMARY == 'true'
+        run: npm run test:coverage
+      - name: Type check
+        if: env.PRIMARY == 'true'
+        run: npm run lint
+      # dist/ is committed and the plugin loads it, so a stale build ships
+      # old code. Fails when building src/ changes anything under dist/.
+      - name: dist/ is in sync with src/
+        if: env.PRIMARY == 'true'
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "::error::dist/ is out of date — run 'npm run build' and commit the result"
+            exit 1
+          fi
       # Bundle size guard: measures only the .js files that actually ship and
       # execute (source maps + .d.ts are excluded from the npm package via the
       # files allowlist in package.json, so they don't count). Currently ~285 KB
@@ -33,6 +66,7 @@ jobs:
       # alongside the corresponding PR — and in release.yml too — if a feature
       # genuinely needs the headroom.
       - name: Bundle size guard
+        if: env.PRIMARY == 'true'
         env:
           CEILING: '409600'
         run: |
@@ -48,4 +82,20 @@ jobs:
       # (AA for normal text). Catches contributor PRs that submit a brand
       # palette where white-on-bg becomes unreadable.
       - name: Theme contrast guard (WCAG AA)
+        if: env.PRIMARY == 'true'
         run: node scripts/validate-themes.mjs
+
+  # The "main protection" ruleset requires a check named "test". This job
+  # keeps that name and passes only when every matrix leg passed, so the
+  # ruleset needs no change when the matrix grows.
+  test:
+    needs: matrix
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All matrix legs passed
+        env:
+          RESULT: ${{ needs.matrix.result }}
+        run: |
+          echo "matrix result: $RESULT"
+          [ "$RESULT" = "success" ]

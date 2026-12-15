@@ -8,7 +8,7 @@
 
 - **Type:** TypeScript CLI tool (statusline renderer)
 - **License:** MIT
-- **Node:** >= 18 (matches `engines.node` in `package.json`)
+- **Node:** >= 22 (matches `engines.node` in `package.json`)
 
 ## Setup & Dev Environment
 

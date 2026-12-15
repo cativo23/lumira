@@ -29,9 +29,29 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # A tag that disagrees with package.json would publish the wrong version
+      # (or one npm already has) under a GitHub Release with another name.
+      - name: Tag matches package.json version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          if [ "${TAG#v}" != "$PKG" ]; then
+            echo "::error::Tag $TAG does not match package.json version $PKG"
+            exit 1
+          fi
       - run: npm run test:coverage
       - run: npm run lint
       - run: npm run build
+      # dist/ is committed and the plugin loads it, so a stale build ships
+      # old code. Fails when building src/ changes anything under dist/.
+      - name: dist/ is in sync with src/
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "::error::dist/ is out of date — run 'npm run build' and commit the result"
+            exit 1
+          fi
       - name: Bundle size guard
         env:
           # Measures only shipped .js (maps + .d.ts excluded from the npm
@@ -104,7 +124,7 @@ jobs:
             BEGIN { found=0 }
             /^## \[/ {
               if (found) exit
-              if ($0 ~ "^## \\[" ver "\\]") { found=1; next }
+              if (index($0, "## [" ver "]") == 1) { found=1; next }
             }
             found { print }
           ' CHANGELOG.md)
