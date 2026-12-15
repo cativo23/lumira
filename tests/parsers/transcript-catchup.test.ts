@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -69,5 +69,40 @@ describe('a transcript longer than MAX_LINES', () => {
     _clearTranscriptCache();
     const r = await parseTranscript(file);
     expect(r.tools.some(t => t.id === 'LateTool')).toBe(false);
+  });
+
+  describe('the debug log', () => {
+    const prev = process.env['LUMIRA_DEBUG'];
+    let written: string[];
+
+    beforeEach(() => {
+      process.env['LUMIRA_DEBUG'] = '1';
+      vi.resetModules();
+      written = [];
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+        written.push(String(chunk));
+        return true;
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      if (prev === undefined) delete process.env['LUMIRA_DEBUG'];
+      else process.env['LUMIRA_DEBUG'] = prev;
+    });
+
+    it('should_say_it_is_catching_up_when_a_checkpoint_can_resume', async () => {
+      const fresh = await import('../../src/parsers/transcript.js');
+      await fresh.parseTranscript(file, { diskCacheDir: cacheDir });
+      expect(written.join('')).toMatch(/catching up over several refreshes/);
+    });
+
+    it('should_not_promise_catching_up_when_there_is_no_disk_cache', async () => {
+      const fresh = await import('../../src/parsers/transcript.js');
+      await fresh.parseTranscript(file);
+      const out = written.join('');
+      expect(out).toMatch(/no disk cache/);
+      expect(out).not.toMatch(/catching up/);
+    });
   });
 });

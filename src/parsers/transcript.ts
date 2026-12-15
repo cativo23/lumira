@@ -278,7 +278,7 @@ interface Consumed {
  * a line still being written (or left over by the MAX_LINES budget) is picked
  * up whole on a later call.
  */
-function consumeLines(fd: number, state: ParseState, size: number): Consumed {
+function consumeLines(fd: number, state: ParseState, size: number, canResume: boolean): Consumed {
   const buf = Buffer.allocUnsafe(READ_CHUNK);
   let pos = state.offset;
   let carry: Buffer | null = null;
@@ -296,7 +296,9 @@ function consumeLines(fd: number, state: ParseState, size: number): Consumed {
         deferred = true;
         if (!truncationWarned) {
           truncationWarned = true;
-          log(`warn — transcript has more than ${MAX_LINES} unread lines, catching up over several refreshes`);
+          log(canResume
+            ? `warn — transcript has more than ${MAX_LINES} unread lines, catching up over several refreshes`
+            : `warn — transcript has more than ${MAX_LINES} unread lines and there is no disk cache to resume from, so only the first ${MAX_LINES} are read`);
         }
         break;
       }
@@ -373,7 +375,7 @@ export async function parseTranscript(transcriptPath: string, options: ParseTran
       }
     }
     const startOffset = state.offset;
-    ({ partialTail, deferred } = consumeLines(fd, state, st.size));
+    ({ partialTail, deferred } = consumeLines(fd, state, st.size, Boolean(options.diskCacheDir)));
 
     subagentDirAgents = storedSubagents && resumed && subagentsDirStateEqual(storedSubagents.dir, currentSubagentsState)
       ? storedSubagents.agents

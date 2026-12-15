@@ -200,6 +200,7 @@ describe('transcript checkpoint resume', () => {
     appendFileSync(file, rest);
     const resumed = await warm(file);
     expect(resumed.tools.at(-1)?.id).toBe(`t${MAX_LINES + 19}`);
+    expect(await warm(file)).toEqual(resumed);
   });
   it('should_keep_a_loadable_checkpoint_when_a_todo_id_is_not_a_string', async () => {
     const todoWrite = JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id: 'tw', name: 'TodoWrite', input: { todos: [{ id: 7, content: 'numeric id', status: 'pending' }, { id: { x: 1 }, content: 'object id', status: 'in_progress' }] } }] } }) + '\n';
