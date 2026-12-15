@@ -72,13 +72,20 @@ describe('powerline', () => {
       const body = out.slice(0, out.indexOf('b'));
       expect(body).not.toContain(seq);
       expect(body).toContain(kept);
-      if (!seq.includes('49')) expect(body).toContain('\x1b[22;23;24;25;27;39m');
+      if (!seq.includes('49')) expect(body).toContain('\x1b[22;23;24;25;27;28;29;39;55m');
     });
 
     it('leaves colour codes that contain a zero inside a 256/truecolor argument alone', () => {
       const text = 'a\x1b[38;5;0mb\x1b[38;2;0;0;0mc';
       const out = renderPowerline([seg(text, RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
       expect(out).toContain('\x1b[38;5;0mb\x1b[38;2;0;0;0mc');
+    });
+
+    it('also undoes strikethrough, conceal and overline that a reset used to clear', () => {
+      const out = renderPowerline([seg('\x1b[9mold\x1b[0m new', RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
+      const m = out.match(/\x1b\[([0-9;]+)m(?=\x1b\[38;2;255;255;255m new)/);
+      const codes = (m?.[1] ?? '').split(';');
+      for (const c of ['28', '29', '55']) expect(codes).toContain(c);
     });
 
     it('also rewrites the short reset form', () => {
@@ -88,7 +95,7 @@ describe('powerline', () => {
 
     it('clears the text styling after the reset and restores the segment foreground', () => {
       const out = renderPowerline([seg('\x1b[33mwarn\x1b[0m tail', RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
-      expect(out).toContain('\x1b[22;23;24;25;27;39m\x1b[38;2;255;255;255m tail');
+      expect(out).toContain('\x1b[22;23;24;25;27;28;29;39;55m\x1b[38;2;255;255;255m tail');
     });
   });
 

@@ -15,7 +15,7 @@ import type { PowerlineStyleName as CanonicalName } from '../types.js';
 const RESET = '\x1b[0m';
 const RESET_BG = '\x1b[49m';
 const SGR = /\x1b\[([0-9;]*)m/g;
-const SOFT_RESET = '\x1b[22;23;24;25;27;39m';
+const SOFT_RESET = '\x1b[22;23;24;25;27;28;29;39;55m';
 
 export interface PowerlineSegment {
   text: string;
