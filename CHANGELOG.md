@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A long session no longer freezes the tools, todos and agents lines.** Past 50,000 transcript lines lumira stopped reading for the rest of the session. It now reads up to 50,000 lines per refresh and resumes from its on-disk checkpoint, so a long session catches up over a few refreshes (two refreshes for a 60,000-line session, three for 120,000 in testing); until then those lines show an older state. Checkpoints written by earlier versions keep working. This needs a writable `~/.cache/lumira`; without it lumira still reads only the first 50,000 lines (`LUMIRA_DEBUG=1` says so).
+- **A cache directory lumira can't write to no longer blanks the statusline.** A file sitting where `/tmp/lumira-<uid>` should be, or an unwritable `/tmp`, made the git and token-speed readers fail and left only `Statusline error`. The cache is an optimisation, so a failed write is now silent.
+- **A todo or task id that isn't a string, and long non-ASCII text, no longer stop the transcript checkpoint from loading.** Either one made lumira re-read the whole transcript on every refresh, undoing the v1.21.0 CPU fix for that session.
+- **`lumira stats` says when it counted only part of a long transcript.** It stops at 50,000 lines to stay quick but used to present the partial totals as the whole session; the text output now ends with a note and `--json` carries `"truncated": true`.
 - **The installer's `which`/`where lumira` probe and `npm install -g lumira` now run from the home directory,** so a `lumira` or `npm` binary planted in the current directory can't win the lookup on Windows. Same hardening `claude --version` already had.
 
 ## [1.22.1] - 2026-11-24
