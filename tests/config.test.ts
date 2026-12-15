@@ -393,6 +393,14 @@ describe('loadConfig', () => {
       expect(tier?.icon).toBe('xy');
     });
 
+    it('does not keep whitespace that only separated a removed escape from the text', () => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({
+        customCommands: { enabled: true, commands: [{ id: 'a', command: ['echo'], line: 1, label: '★ \x1b[0m' }] },
+      }));
+      expect(loadConfig(dir).customCommands.commands[0].label).toBe('★');
+    });
+
     it('truncates a label longer than 24 chars', () => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'config.json'), JSON.stringify({

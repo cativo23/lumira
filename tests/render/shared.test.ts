@@ -395,6 +395,10 @@ describe('renderCustomCommand', () => {
     expect(out).toBe('abcd');
   });
 
+  it('renders nothing when only control characters surround whitespace', () => {
+    expect(renderCustomCommand(mkOutput({ text: '\x07 \x07' }), colors)).toBe('');
+  });
+
   it('leaves ansi:true output untouched apart from line breaks', () => {
     const out = renderCustomCommand(mkOutput({ text: '\x1b[31mred\x1b[0m', ansi: true }), colors);
     expect(out).toContain('\x1b[31mred\x1b[0m');
