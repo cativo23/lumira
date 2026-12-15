@@ -331,6 +331,35 @@ describe('lumira widget test', () => {
     }
   });
 
+  it('never prints control or bidi characters from a widget id', async () => {
+    const evilId = 'evil\u009b2J\u202eid';
+    makeFs({
+      [CONFIG_PATH]: JSON.stringify({
+        customCommands: { enabled: true, commands: [{ id: evilId, command: ['x'], line: 1, refreshMs: 5000 }] },
+      }),
+      [CACHE_PATH]: JSON.stringify({ [evilId]: { text: 'ok', capturedAt: 1716500000000, state: 'ok' } }),
+    });
+
+    const outs = [
+      (await runWidgetCommand(argv('list'))).output,
+      (await runWidgetCommand(argv('test', 'nope'))).output,
+      (await runWidgetCommand(argv('logs'))).output,
+    ];
+
+    for (const out of outs) expect(out).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e]/);
+  });
+
+  it('keeps the indentation of multi-line widget output in widget test', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'tb', command: ['x'], line: 1, refreshMs: 5000 }] },
+    }) });
+    vi.mocked(execBg).mockResolvedValueOnce({ kind: 'ok', stdout: '  indented\n    more\n', truncated: false, exitCode: 0, durationMs: 1 });
+
+    const result = await runWidgetCommand(argv('test', 'tb'));
+
+    expect(result.output).toContain('\n  indented\n    more');
+  });
+
   it('never echoes terminal escapes or control characters from the widget output', async () => {
     makeFs({ [CONFIG_PATH]: JSON.stringify({
       customCommands: { enabled: true, commands: [{ id: 'evil', command: ['x'], line: 1, refreshMs: 5000 }] },

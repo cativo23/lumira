@@ -31,7 +31,10 @@ import type { CustomCommand } from '../types.js';
 // ── constants ──────────────────────────────────────────────────────────────
 
 // Anything echoed to the user's terminal that came from a widget or a pasted config.
-const printable = (text: string): string => text.split('\n').map(stripUntrustedText).join('\n');
+const printable = (text: string): string => text.split('\n').map(line => {
+  const indent = /^[ \t]*/.exec(line)?.[0].replace(/\t/g, ' ') ?? '';
+  return indent + stripUntrustedText(line);
+}).join('\n');
 
 const CONFIG_FILE = 'config.json';
 const CONFIG_DIR = join('.config', 'lumira');
@@ -190,7 +193,7 @@ async function cmdList(name: string): Promise<Result> {
   const header = `${'id'.padEnd(20)} ${'line'.padEnd(6)} ${'refresh'.padEnd(10)} ${'tiers'.padEnd(7)} ${'description'.padEnd(30)} cmd`;
   const sep = '-'.repeat(header.length);
   const rows = commands.map(cmd => {
-    const id = cmd.id.padEnd(20);
+    const id = printable(cmd.id).padEnd(20);
     const line = String(cmd.line).padEnd(6);
     const refresh = `${cmd.refreshMs}ms`.padEnd(10);
     const tiers = (cmd.valueMap ? `${cmd.valueMap.length}` : '-').padEnd(7);
@@ -223,7 +226,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
   const cmd = commands.find(c => c.id === id);
 
   if (!cmd) {
-    const knownIds = commands.map(c => c.id).join(', ');
+    const knownIds = commands.map(c => printable(c.id)).join(', ');
     return fail(
       `lumira ${name} test: command id "${id}" not found.\n`
       + (knownIds ? `Known ids: ${knownIds}\n` : 'No commands configured.\n'),
@@ -319,7 +322,7 @@ async function cmdLogs(): Promise<Result> {
     const clean = printable(text);
     const truncated = clean.length > 100 ? clean.slice(0, 100) + '…' : clean;
 
-    lines.push(`id: ${id}`);
+    lines.push(`id: ${printable(id)}`);
     lines.push(`  state:      ${state}`);
     lines.push(`  capturedAt: ${dateStr}`);
     lines.push(`  text:       ${truncated || '(empty)'}`);
