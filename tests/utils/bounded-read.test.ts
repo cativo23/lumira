@@ -16,16 +16,23 @@ describe('readBoundedText', () => {
     expect(readBoundedText(f)).toBe('héllo\n');
   });
 
-  it('reads at most the cap from a larger file', () => {
+  it('refuses a file larger than the cap instead of returning a prefix of it', () => {
     const f = join(dir, 'big.txt');
-    writeFileSync(f, 'x'.repeat(MAX_READ_BYTES * 3));
-    expect(readBoundedText(f).length).toBe(MAX_READ_BYTES);
+    writeFileSync(f, 'x'.repeat(MAX_READ_BYTES + 1));
+    expect(() => readBoundedText(f)).toThrow(/too large/);
+  });
+
+  it('reads a file of exactly the cap', () => {
+    const f = join(dir, 'exact.txt');
+    writeFileSync(f, 'x'.repeat(MAX_READ_BYTES));
+    expect(readBoundedText(f)).toHaveLength(MAX_READ_BYTES);
   });
 
   it('honours an explicit cap', () => {
     const f = join(dir, 'b.txt');
     writeFileSync(f, 'abcdefghij');
-    expect(readBoundedText(f, 4)).toBe('abcd');
+    expect(readBoundedText(f, 10)).toBe('abcdefghij');
+    expect(() => readBoundedText(f, 4)).toThrow(/too large/);
   });
 
   it.skipIf(process.platform === 'win32')('refuses a character device instead of reading it forever', () => {

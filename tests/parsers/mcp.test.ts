@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { homedir } from 'node:os';
 import { getMcpInfo, type McpReader } from '../../src/parsers/mcp.js';
+import { MAX_READ_BYTES } from '../../src/utils/bounded-read.js';
 
 function makeReader(files: Record<string, string>): McpReader {
   return {
@@ -82,11 +83,11 @@ describe('getMcpInfo default reader', () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'lumira-mcp-')); });
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
-  it('does not read past 64 KB of a .mcp.json', () => {
+  it('ignores a .mcp.json larger than the read cap', () => {
     const servers: Record<string, unknown> = {};
-    for (let i = 0; i < 6000; i++) servers[`server-${i}`] = { command: 'node' };
+    for (let i = 0; i < 12000; i++) servers[`server-${i}`] = { command: 'node' };
     const text = JSON.stringify({ mcpServers: servers });
-    expect(text.length).toBeGreaterThan(64 * 1024);
+    expect(text.length).toBeGreaterThan(MAX_READ_BYTES);
     writeFileSync(join(dir, '.mcp.json'), text);
     const names = getMcpInfo(dir)?.servers.map(s => s.name) ?? [];
     expect(names.some(n => n.startsWith('server-'))).toBe(false);

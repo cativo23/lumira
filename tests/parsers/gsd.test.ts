@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { getGsdInfo, parseStateMd } from '../../src/parsers/gsd.js';
+import { MAX_READ_BYTES } from '../../src/utils/bounded-read.js';
 
 // lumira mirrors GSD's own statusline (gsd-statusline.js v1.42.3) for all GSD
 // content — same STATE.md field set, same update-cache semantics, same scenes.
@@ -191,11 +192,9 @@ describe('getGsdInfo', () => {
     writeFileSync(opts.openGsdCacheFile, json);
   }
 
-  it('reads at most 64 KB of STATE.md', () => {
-    writeState(`---\nstatus: executing\n---\n${'x'.repeat(70 * 1024)}\nPhase: 3 of 5 (auth)`);
-    const info = getGsdInfo(dir, opts);
-    expect(info?.currentTask).toContain('executing');
-    expect(info?.currentTask).not.toContain('auth');
+  it('ignores a STATE.md larger than the read cap', () => {
+    writeState(`---\nstatus: executing\n---\n${'x'.repeat(MAX_READ_BYTES)}\nPhase: 3 of 5 (auth)`);
+    expect(getGsdInfo(dir, opts)).toBeNull();
   });
 
   it.skipIf(process.platform === 'win32')('does not hang on a STATE.md that is a FIFO', () => {
