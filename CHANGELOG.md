@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is a token count, like Claude Code's own** (`200000`, `200k`, `1M`; plain numbers below 100K read as 100K and are capped at the model's window). Lumira used to read it as a fill percentage from 1 to 100, which Claude Code never meant: `60` now means a 100K window, not 60%. If you set it for lumira only, unset it; Claude Code 2.1.336+ already tells lumira the real window.
 - **`lumira subagent` is marked deprecated in `--help`.** Claude Code 2.1.323 and later ignore `subagentStatusLine`; the `lumira-agentrow` mod replaces it. The command still works for older Claude Code versions.
 
 ### Fixed
 
+- **The ⚠ compact warning now lights before Claude Code really compacts.** Since 2.1.334, current 1M models compact near 400K tokens (or at the window you set with `/autocompact`), about 37% of the full window, so the old fixed 79–84% band never showed. Lumira recovers the compaction window from `used_percentage` (relative to it since Claude Code 2.1.336) and lights the glyph in the ~10K tokens before `window − 33K`. The 33K buffer is inferred from the docs' 367K-on-400K and 967K-on-1M, not a documented constant, and the glyph may show a few thousand tokens early on 1M windows because the percentage is a rounded integer. Older versions keep the 84% rule. The context bar's own colour tiers still measure the full window.
 - **The installer's `which`/`where lumira` probe and `npm install -g lumira` now run from the home directory,** so a `lumira` or `npm` binary planted in the current directory can't win the lookup on Windows. Same hardening `claude --version` already had.
 
 ## [1.22.1] - 2026-11-24
