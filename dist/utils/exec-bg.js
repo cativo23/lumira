@@ -173,7 +173,10 @@ export async function execBg(input) {
             if (killTimer)
                 clearTimeout(killTimer);
             killTimer = setTimeout(() => {
-                groupKill(child.pid, 'SIGKILL');
+                if (exited)
+                    groupKillOnly(child.pid);
+                else
+                    groupKill(child.pid, 'SIGKILL');
                 if (forceTimer)
                     clearTimeout(forceTimer);
                 forceTimer = setTimeout(() => {
@@ -190,7 +193,10 @@ export async function execBg(input) {
                 clearTimeout(timeoutTimer);
                 timeoutTimer = null;
             }
-            groupKill(child.pid, 'SIGTERM');
+            if (exited)
+                groupKillOnly(child.pid);
+            else
+                groupKill(child.pid, 'SIGTERM');
             scheduleSigkill();
         };
         if (child.stdout) {

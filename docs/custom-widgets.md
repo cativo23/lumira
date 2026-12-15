@@ -48,7 +48,7 @@ Add a `customWidgets` block to `~/.config/lumira/config.json`:
 | `onError` | What to show on non-zero exit: `hide` (default), `placeholder`, `output`, or `stale` |
 | `onTimeout` | What to show on timeout: same options as `onError`, defaults to `hide` |
 | `timeoutMs` | Max execution time in ms (clamped to 2000) |
-| `maxBytes` | Max stdout bytes captured (clamped to 4096). A command that reaches it is stopped and its output is shown cut off with a trailing `…` — not treated as an error, and a `valueMap` won't match a cut-off number |
+| `maxBytes` | Max stdout bytes captured (clamped to 4096). A command that prints more than that is stopped and its output is shown cut off with a trailing `…` (one that prints exactly `maxBytes` and then keeps running is not stopped by the cap, it ends at `timeoutMs`) — not treated as an error, and a `valueMap` won't match a cut-off number |
 | `ansi` | Set `true` to pass through ANSI escape sequences from the command (disables `color` and `valueMap` — see below) |
 
 `command` must be an argv array (`["git", "status", "--short"]`). Shell strings with pipes or redirects are not supported — wrap them in a script if needed.
