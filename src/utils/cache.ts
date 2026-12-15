@@ -28,9 +28,9 @@ export function readTtlCache<T>(key: string, dir: string, ttlMs: number = 5000):
 }
 
 export function writeTtlCache(key: string, data: unknown, dir: string): void {
-  const cacheDir = ensureCacheDir(dir);
-  const filePath = join(cacheDir, `${key}.json`);
   try {
+    const cacheDir = ensureCacheDir(dir);
+    const filePath = join(cacheDir, `${key}.json`);
     // Remove existing file first (prevents symlink following)
     try { unlinkSync(filePath); } catch {}
     // Write with exclusive flag
