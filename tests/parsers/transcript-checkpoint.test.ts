@@ -258,6 +258,30 @@ describe('transcript checkpoint resume', () => {
     expect(second).toEqual(first);
   });
 
+  describe('invalidates a checkpoint whose entries have non-string fields', () => {
+    const tamper: Array<[string, (doc: Record<string, any>) => void]> = [
+      ['tool id', d => { d.tools[0].id = 5; }],
+      ['agent id', d => { d.agents[0].id = 5; }],
+      ['agent model', d => { d.agents[0].model = 5; }],
+      ['agent description', d => { d.agents[0].description = { x: 1 }; }],
+      ['todo id', d => { d.todos[0].id = 5; }],
+      ['subagent model', d => { d.subagents.agents[0].model = 5; }],
+    ];
+    it.each(tamper)('%s', async (_name, mutate) => {
+      writeFileSync(file, lines('transcript-agent-tool.jsonl').concat(lines('transcript-todos.jsonl')).map(l => l + '\n').join(''));
+      await warm(file);
+      const p = join(cacheDir, checkpointFiles()[0]);
+      const doc = JSON.parse(readFileSync(p, 'utf8'));
+      doc.subagents = { dir: null, agents: [{ id: 'sa', type: 'x', status: 'running', startTime: 1 }] };
+      expect(doc.tools.length).toBeGreaterThan(0);
+      expect(doc.agents.length).toBeGreaterThan(0);
+      expect(doc.todos.length).toBeGreaterThan(0);
+      mutate(doc);
+      writeFileSync(p, JSON.stringify(doc));
+      expect(loadCheckpoint(cacheDir, resolve(file))).toBeNull();
+    });
+  });
+
   it('refuses a cache directory that is group or world writable', async () => {
     mkdirSync(cacheDir, { recursive: true, mode: 0o777 });
     chmodSync(cacheDir, 0o777);
