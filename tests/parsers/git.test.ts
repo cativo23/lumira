@@ -14,6 +14,33 @@ beforeEach(() => {
 });
 
 describe('parseGitStatus', () => {
+  it('sanitises the branch of a cached entry when reading it back', async () => {
+    const poisoned = { branch: 'ma\x1b[2Jin\x07', staged: 0, modified: 0, untracked: 0 };
+    const spy = vi.spyOn(cacheUtils, 'readTtlCache').mockReturnValue(poisoned);
+    try {
+      const exec = vi.fn();
+      const result = await parseGitStatus('/poisoned-branch', exec);
+      expect(result.branch).toBe('ma[2Jin');
+      expect(exec).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('treats a cached entry with the wrong shape as a miss', async () => {
+    const spy = vi.spyOn(cacheUtils, 'readTtlCache').mockReturnValue({ branch: 5, staged: 'x' });
+    const write = vi.spyOn(cacheUtils, 'writeTtlCache').mockImplementation(() => {});
+    try {
+      const exec = vi.fn().mockResolvedValueOnce('main').mockResolvedValueOnce('');
+      const result = await parseGitStatus('/bad-shape', exec);
+      expect(result.branch).toBe('main');
+      expect(exec).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it('parses branch and porcelain output', async () => {
     const exec = vi.fn()
       .mockResolvedValueOnce('main')

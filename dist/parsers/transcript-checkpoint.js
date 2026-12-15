@@ -3,6 +3,7 @@ import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, r
 import { join } from 'node:path';
 import { sanitizeTermString } from '../normalize.js';
 import { debug } from '../utils/debug.js';
+import { dirIsTrusted } from '../utils/trusted-dir.js';
 // Bump whenever the parsing rules or the persisted shape change: an old
 // checkpoint would otherwise resume under rules it was not produced with.
 const log = debug('checkpoint');
@@ -192,23 +193,6 @@ function deserializeCheckpoint(raw) {
 }
 function checkpointPath(cacheDir, resolvedTranscript) {
     return join(cacheDir, createHash('sha256').update(resolvedTranscript).digest('hex').slice(0, 32) + '.json');
-}
-// The checkpoint holds fragments of the user's tool inputs (Bash commands,
-// file paths), so the directory must be private and ours, never a symlink.
-function dirIsTrusted(cacheDir) {
-    try {
-        const st = lstatSync(cacheDir);
-        if (!st.isDirectory() || st.isSymbolicLink())
-            return false;
-        if (typeof process.getuid === 'function' && st.uid !== process.getuid())
-            return false;
-        if (process.platform !== 'win32' && (st.mode & 0o022) !== 0)
-            return false;
-        return true;
-    }
-    catch {
-        return false;
-    }
 }
 export function loadCheckpoint(cacheDir, resolvedTranscript) {
     try {

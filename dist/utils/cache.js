@@ -1,6 +1,7 @@
 import { readFileSync, statSync, unlinkSync, openSync, writeSync, closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
+import { dirIsTrusted } from './trusted-dir.js';
 function getUid() {
     if (process.getuid)
         return String(process.getuid());
@@ -17,12 +18,16 @@ function cacheDirPath(dir) {
 function ensureCacheDir(dir) {
     const cacheDir = cacheDirPath(dir);
     mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
+    if (!dirIsTrusted(cacheDir))
+        throw new Error('cache directory is not private to this user');
     return cacheDir;
 }
 export function readTtlCache(key, dir, ttlMs = 5000) {
     const cacheDir = cacheDirPath(dir);
     const filePath = join(cacheDir, `${key}.json`);
     try {
+        if (!dirIsTrusted(cacheDir))
+            return null;
         const stat = statSync(filePath);
         if (Date.now() - stat.mtimeMs > ttlMs)
             return null;

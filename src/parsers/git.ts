@@ -12,14 +12,24 @@ function cacheKey(cwd: string): string {
   return 'git-' + createHash('md5').update(cwd).digest('hex');
 }
 
+const sanitizeBranch = (raw: string): string => raw.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+
+function validCached(v: GitStatus | null): GitStatus | null {
+  if (!v || typeof v.branch !== 'string') return null;
+  for (const k of ['staged', 'modified', 'untracked'] as const) {
+    if (typeof v[k] !== 'number' || !Number.isFinite(v[k])) return null;
+  }
+  return { ...v, branch: sanitizeBranch(v.branch) };
+}
+
 export async function parseGitStatus(cwd: string, exec: ExecFn = safeExec): Promise<GitStatus> {
   const key = cacheKey(cwd);
-  const cached = readTtlCache<GitStatus>(key, tmpdir(), GIT_CACHE_TTL);
+  const cached = validCached(readTtlCache<GitStatus>(key, tmpdir(), GIT_CACHE_TTL));
   if (cached) return cached;
 
   const rawBranch = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeoutMs: 2000 });
   if (!rawBranch) return EMPTY_GIT;
-  const branch = rawBranch.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+  const branch = sanitizeBranch(rawBranch);
 
   const result: GitStatus = { branch, staged: 0, modified: 0, untracked: 0 };
   const status = await exec('git', ['status', '--porcelain'], { cwd, timeoutMs: 2000 });
