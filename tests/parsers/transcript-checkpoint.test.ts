@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseTranscript, _clearTranscriptCache, MAX_LINES } from '../../src/parsers/transcript.js';
-import { loadCheckpoint, saveCheckpoint, MAX_CHECKPOINT_TODOS } from '../../src/parsers/transcript-checkpoint.js';
+import { loadCheckpoint, saveCheckpoint, MAX_CHECKPOINT_TODO_BYTES } from '../../src/parsers/transcript-checkpoint.js';
 
 const ROOT = join(tmpdir(), `lumira-checkpoint-${process.pid}`);
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
@@ -259,7 +259,8 @@ describe('transcript checkpoint resume', () => {
   });
 
   describe('invalidates a checkpoint whose entries have non-string fields', () => {
-    const tamper: Array<[string, (doc: Record<string, any>) => void]> = [
+    type Doc = { tools: Array<Record<string, unknown>>; agents: Array<Record<string, unknown>>; todos: Array<Record<string, unknown>>; subagents: { agents: Array<Record<string, unknown>> } };
+    const tamper: Array<[string, (doc: Doc) => void]> = [
       ['tool id', d => { d.tools[0].id = 5; }],
       ['agent id', d => { d.agents[0].id = 5; }],
       ['agent model', d => { d.agents[0].model = 5; }],
@@ -267,12 +268,23 @@ describe('transcript checkpoint resume', () => {
       ['todo id', d => { d.todos[0].id = 5; }],
       ['subagent model', d => { d.subagents.agents[0].model = 5; }],
     ];
-    it.each(tamper)('%s', async (_name, mutate) => {
+    const prepare = async (): Promise<{ p: string; doc: Doc }> => {
       writeFileSync(file, lines('transcript-agent-tool.jsonl').concat(lines('transcript-todos.jsonl')).map(l => l + '\n').join(''));
       await warm(file);
       const p = join(cacheDir, checkpointFiles()[0]);
-      const doc = JSON.parse(readFileSync(p, 'utf8'));
-      doc.subagents = { dir: null, agents: [{ id: 'sa', type: 'x', status: 'running', startTime: 1 }] };
+      const doc = JSON.parse(readFileSync(p, 'utf8')) as Doc;
+      (doc as { subagents: unknown }).subagents = { dir: null, agents: [{ id: 'sa', type: 'x', status: 'running', startTime: 1 }] };
+      return { p, doc };
+    };
+
+    it('control: the same document loads when nothing is tampered with', async () => {
+      const { p, doc } = await prepare();
+      writeFileSync(p, JSON.stringify(doc));
+      expect(loadCheckpoint(cacheDir, resolve(file))).not.toBeNull();
+    });
+
+    it.each(tamper)('%s', async (_name, mutate) => {
+      const { p, doc } = await prepare();
       expect(doc.tools.length).toBeGreaterThan(0);
       expect(doc.agents.length).toBeGreaterThan(0);
       expect(doc.todos.length).toBeGreaterThan(0);
@@ -282,40 +294,58 @@ describe('transcript checkpoint resume', () => {
     });
   });
 
-  describe('a transcript with more tasks than the checkpoint keeps', () => {
-    const OVER = 300;
-    const create = (i: number) => JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id: `c${i}`, name: 'TaskCreate', input: { taskId: `t${i}`, subject: `task ${i}` } }] } }) + '\n';
-    const complete = (taskId: string) => JSON.stringify({ timestamp: '2026-05-01T10:01:00Z', message: { content: [{ type: 'tool_use', id: `u-${taskId}`, name: 'TaskUpdate', input: { taskId, status: 'completed' } }] } }) + '\n';
-    const total = MAX_CHECKPOINT_TODOS + OVER;
-    const body = (): string => Array.from({ length: total }, (_, i) => create(i)).join('');
+  describe('a transcript with more todo text than the checkpoint keeps', () => {
+    const BIG = 'x'.repeat(1000);
+    const count = Math.ceil(MAX_CHECKPOINT_TODO_BYTES / 1000) + 400;
+    const line = (block: object) => JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [block] } }) + '\n';
+    const create = (i: number, withTaskId: boolean) => line({ type: 'tool_use', id: `c${i}`, name: 'TaskCreate', input: { ...(withTaskId ? { taskId: `t${i}` } : {}), subject: `task ${i} ${BIG}` } });
+    const update = (taskId: string) => line({ type: 'tool_use', id: `u-${taskId}`, name: 'TaskUpdate', input: { taskId, status: 'completed' } });
+    const body = (withTaskId: boolean): string => Array.from({ length: count }, (_, i) => create(i, withTaskId)).join('');
+    const savedDoc = () => JSON.parse(readFileSync(join(cacheDir, checkpointFiles()[0]), 'utf8')) as { todos: Array<{ content: string }>; taskIds: Array<[string, number]> };
+    const doneNumbers = (todos: Array<{ content: string; status: string }>) => todos.filter(t => t.status === 'completed').map(t => t.content.split(' ')[1]);
 
-    it('keeps the checkpoint (and resume) instead of dropping it, within the cap', async () => {
-      writeFileSync(file, body());
+    it('trims the oldest todos to the byte budget and keeps the checkpoint', async () => {
+      writeFileSync(file, body(true));
       await warm(file);
       expect(checkpointFiles()).toHaveLength(1);
-      const doc = JSON.parse(readFileSync(join(cacheDir, checkpointFiles()[0]), 'utf8'));
-      expect(doc.todos).toHaveLength(MAX_CHECKPOINT_TODOS);
-      expect(doc.taskIds.length).toBeLessThanOrEqual(MAX_CHECKPOINT_TODOS);
+      const doc = savedDoc();
+      expect(doc.todos.length).toBeGreaterThan(0);
+      expect(doc.todos.length).toBeLessThan(count);
+      expect(Buffer.byteLength(JSON.stringify(doc.todos))).toBeLessThanOrEqual(MAX_CHECKPOINT_TODO_BYTES);
+    });
+
+    it('does not trim a long list of short todos that fits the byte budget', async () => {
+      const short = Array.from({ length: 25_000 }, (_, i) => line({ type: 'tool_use', id: `s${i}`, name: 'TaskCreate', input: { taskId: `t${i}`, subject: `task ${i}` } })).join('');
+      writeFileSync(file, short);
+      await warm(file);
+      expect(savedDoc().todos).toHaveLength(25_000);
     });
 
     it('re-points every kept task id at the todo it named', async () => {
-      writeFileSync(file, body());
+      writeFileSync(file, body(true));
       await warm(file);
-      const doc = JSON.parse(readFileSync(join(cacheDir, checkpointFiles()[0]), 'utf8'));
+      const doc = savedDoc();
       expect(doc.taskIds.length).toBeGreaterThan(0);
-      for (const [id, idx] of doc.taskIds as Array<[string, number]>) {
-        expect(doc.todos[idx].content).toBe(`task ${id.slice(1)}`);
-      }
+      for (const [id, idx] of doc.taskIds) expect(doc.todos[idx].content.startsWith(`task ${id.slice(1)} `)).toBe(true);
     });
 
     it('completes the right task after resuming, and ignores an id that was dropped', async () => {
-      writeFileSync(file, body());
+      writeFileSync(file, body(true));
       await warm(file);
-      const keep = total - 5;
-      appendFileSync(file, complete(`t${keep}`) + complete('t0'));
+      const keep = count - 5;
+      appendFileSync(file, update(`t${keep}`) + update('t0'));
+      expect(doneNumbers((await warm(file)).todos)).toEqual([String(keep)]);
+    });
+
+    it('resolves a numeric TaskUpdate to the same todo as a cold parse, and ignores a dropped one', async () => {
+      writeFileSync(file, body(false));
+      await warm(file);
+      appendFileSync(file, update(String(count - 2)) + update('3'));
       const resumed = await warm(file);
-      const done = resumed.todos.filter(t => t.status === 'completed');
-      expect(done.map(t => t.content)).toEqual([`task ${keep}`]);
+      writeFileSync(join(dir, 'full.jsonl'), readFileSync(file));
+      const coldDone = doneNumbers((await cold(join(dir, 'full.jsonl'))).todos);
+      expect(coldDone).toEqual(['2', String(count - 3)]);
+      expect(doneNumbers(resumed.todos)).toEqual([String(count - 3)]);
     });
 
     describe('the debug log', () => {
@@ -335,7 +365,7 @@ describe('transcript checkpoint resume', () => {
 
       it('says when todos were trimmed to fit', async () => {
         const fresh = await import('../../src/parsers/transcript.js');
-        writeFileSync(file, body());
+        writeFileSync(file, body(true));
         await fresh.parseTranscript(file, { diskCacheDir: cacheDir });
         expect(written.join('')).toMatch(/trimmed .*todos/);
       });

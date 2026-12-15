@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { sanitizeTermString } from '../normalize.js';
 import { debug } from '../utils/debug.js';
 import { dirIsTrusted } from '../utils/trusted-dir.js';
+const log = debug('checkpoint');
 // Bump whenever the parsing rules or the persisted shape change: an old
 // checkpoint would otherwise resume under rules it was not produced with.
-const log = debug('checkpoint');
-export const CHECKPOINT_SCHEMA = 1;
+export const CHECKPOINT_SCHEMA = 2;
 const HEAD_BYTES = 4096;
 const TAIL_BYTES = 256;
 const MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024;
@@ -19,9 +19,10 @@ const STALE_TMP_MS = 3600 * 1000;
 const KEEP_TOOLS = 200;
 const KEEP_AGENTS = 50;
 // Past MAX_CHECKPOINT_BYTES the checkpoint is skipped and every refresh
-// re-parses the transcript, so a runaway task list is trimmed instead: the
-// oldest todos go first and the totals of an absurd session read low.
-export const MAX_CHECKPOINT_TODOS = 20_000;
+// re-parses the transcript, so a runaway task list is trimmed instead. The
+// budget is in bytes (todo text is unbounded) and leaves room for taskIds,
+// tools and agents. The oldest todos go first.
+export const MAX_CHECKPOINT_TODO_BYTES = 4 * 1024 * 1024;
 export function newParseState() {
     return {
         offset: 0,
@@ -32,6 +33,7 @@ export function newParseState() {
         toolMap: new Map(),
         agentMap: new Map(),
         todos: [],
+        droppedTodos: 0,
         taskIdToIndex: new Map(),
     };
 }
@@ -75,11 +77,22 @@ export function fingerprint(fd, offset) {
     const tailLen = Math.min(TAIL_BYTES, offset);
     return { head: sha1(read(headLen, 0)), tail: sha1(read(tailLen, offset - tailLen)) };
 }
+function keptTodos(todos) {
+    let bytes = 2;
+    let kept = 0;
+    for (let i = todos.length - 1; i >= 0; i--) {
+        bytes += Buffer.byteLength(JSON.stringify(todos[i])) + 1;
+        if (bytes > MAX_CHECKPOINT_TODO_BYTES)
+            break;
+        kept++;
+    }
+    return kept;
+}
 export function serializeCheckpoint(cp) {
     const s = cp.state;
-    const dropped = Math.max(0, s.todos.length - MAX_CHECKPOINT_TODOS);
+    const dropped = s.todos.length - keptTodos(s.todos);
     if (dropped > 0)
-        log(`warn — trimmed ${dropped} oldest todos from the checkpoint (${s.todos.length} > ${MAX_CHECKPOINT_TODOS})`);
+        log(`warn — trimmed ${dropped} oldest todos from the checkpoint (of ${s.todos.length}) to stay under ${MAX_CHECKPOINT_TODO_BYTES} bytes of todo text`);
     const taskIds = [];
     for (const [id, index] of s.taskIdToIndex) {
         if (index >= dropped)
@@ -98,6 +111,7 @@ export function serializeCheckpoint(cp) {
         tools: boundedTail([...s.toolMap.values()], KEEP_TOOLS).map(toSerializedTimed),
         agents: boundedTail([...s.agentMap.values()], KEEP_AGENTS).map(toSerializedTimed),
         todos: dropped > 0 ? s.todos.slice(dropped) : s.todos,
+        droppedTodos: s.droppedTodos + dropped,
         taskIds,
         subagents: cp.subagents
             ? { dir: cp.subagents.dir, agents: cp.subagents.agents.map(toSerializedTimed) }
@@ -127,7 +141,7 @@ function readAgent(v) {
 function deserializeCheckpoint(raw) {
     if (!isRecord(raw) || raw.schema !== CHECKPOINT_SCHEMA)
         return null;
-    if (!isCount(raw.ino) || !isCount(raw.offset) || !isCount(raw.lineCount) || !isCount(raw.compactionCount))
+    if (!isCount(raw.ino) || !isCount(raw.offset) || !isCount(raw.lineCount) || !isCount(raw.compactionCount) || !isCount(raw.droppedTodos))
         return null;
     if (typeof raw.head !== 'string' || typeof raw.tail !== 'string')
         return null;
@@ -139,6 +153,7 @@ function deserializeCheckpoint(raw) {
     state.offset = raw.offset;
     state.lineCount = raw.lineCount;
     state.compactionCount = raw.compactionCount;
+    state.droppedTodos = raw.droppedTodos;
     state.thinkingEffort = raw.thinkingEffort;
     if (raw.sessionStart !== null) {
         if (!isStamp(raw.sessionStart))

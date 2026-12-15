@@ -7,11 +7,11 @@ import { debug } from '../utils/debug.js';
 import { dirIsTrusted } from '../utils/trusted-dir.js';
 import type { SubagentsDirState } from './subagents.js';
 
-// Bump whenever the parsing rules or the persisted shape change: an old
-// checkpoint would otherwise resume under rules it was not produced with.
 const log = debug('checkpoint');
 
-export const CHECKPOINT_SCHEMA = 1;
+// Bump whenever the parsing rules or the persisted shape change: an old
+// checkpoint would otherwise resume under rules it was not produced with.
+export const CHECKPOINT_SCHEMA = 2;
 
 const HEAD_BYTES = 4096;
 const TAIL_BYTES = 256;
@@ -24,9 +24,10 @@ const STALE_TMP_MS = 3600 * 1000;
 const KEEP_TOOLS = 200;
 const KEEP_AGENTS = 50;
 // Past MAX_CHECKPOINT_BYTES the checkpoint is skipped and every refresh
-// re-parses the transcript, so a runaway task list is trimmed instead: the
-// oldest todos go first and the totals of an absurd session read low.
-export const MAX_CHECKPOINT_TODOS = 20_000;
+// re-parses the transcript, so a runaway task list is trimmed instead. The
+// budget is in bytes (todo text is unbounded) and leaves room for taskIds,
+// tools and agents. The oldest todos go first.
+export const MAX_CHECKPOINT_TODO_BYTES = 4 * 1024 * 1024;
 
 export interface ParseState {
   /** Byte offset just past the last newline-terminated line already applied. */
@@ -38,6 +39,8 @@ export interface ParseState {
   toolMap: Map<string, ToolEntry>;
   agentMap: Map<string, AgentEntry>;
   todos: TodoEntry[];
+  /** Oldest todos trimmed from a resumed checkpoint; shifts the positional TaskUpdate lookup. */
+  droppedTodos: number;
   taskIdToIndex: Map<string, number>;
 }
 
@@ -51,6 +54,7 @@ export function newParseState(): ParseState {
     toolMap: new Map(),
     agentMap: new Map(),
     todos: [],
+    droppedTodos: 0,
     taskIdToIndex: new Map(),
   };
 }
@@ -119,10 +123,21 @@ export function fingerprint(fd: number, offset: number): { head: string; tail: s
   return { head: sha1(read(headLen, 0)), tail: sha1(read(tailLen, offset - tailLen)) };
 }
 
+function keptTodos(todos: TodoEntry[]): number {
+  let bytes = 2;
+  let kept = 0;
+  for (let i = todos.length - 1; i >= 0; i--) {
+    bytes += Buffer.byteLength(JSON.stringify(todos[i])) + 1;
+    if (bytes > MAX_CHECKPOINT_TODO_BYTES) break;
+    kept++;
+  }
+  return kept;
+}
+
 export function serializeCheckpoint(cp: Checkpoint): string {
   const s = cp.state;
-  const dropped = Math.max(0, s.todos.length - MAX_CHECKPOINT_TODOS);
-  if (dropped > 0) log(`warn — trimmed ${dropped} oldest todos from the checkpoint (${s.todos.length} > ${MAX_CHECKPOINT_TODOS})`);
+  const dropped = s.todos.length - keptTodos(s.todos);
+  if (dropped > 0) log(`warn — trimmed ${dropped} oldest todos from the checkpoint (of ${s.todos.length}) to stay under ${MAX_CHECKPOINT_TODO_BYTES} bytes of todo text`);
   const taskIds: Array<[string, number]> = [];
   for (const [id, index] of s.taskIdToIndex) {
     if (index >= dropped) taskIds.push([id, index - dropped]);
@@ -140,6 +155,7 @@ export function serializeCheckpoint(cp: Checkpoint): string {
     tools: boundedTail([...s.toolMap.values()], KEEP_TOOLS).map(toSerializedTimed),
     agents: boundedTail([...s.agentMap.values()], KEEP_AGENTS).map(toSerializedTimed),
     todos: dropped > 0 ? s.todos.slice(dropped) : s.todos,
+    droppedTodos: s.droppedTodos + dropped,
     taskIds,
     subagents: cp.subagents
       ? { dir: cp.subagents.dir, agents: cp.subagents.agents.map(toSerializedTimed) }
@@ -167,7 +183,7 @@ function readAgent(v: unknown): AgentEntry | null {
 
 function deserializeCheckpoint(raw: unknown): Checkpoint | null {
   if (!isRecord(raw) || raw.schema !== CHECKPOINT_SCHEMA) return null;
-  if (!isCount(raw.ino) || !isCount(raw.offset) || !isCount(raw.lineCount) || !isCount(raw.compactionCount)) return null;
+  if (!isCount(raw.ino) || !isCount(raw.offset) || !isCount(raw.lineCount) || !isCount(raw.compactionCount) || !isCount(raw.droppedTodos)) return null;
   if (typeof raw.head !== 'string' || typeof raw.tail !== 'string') return null;
   if (typeof raw.thinkingEffort !== 'string') return null;
   if (!Array.isArray(raw.tools) || !Array.isArray(raw.agents) || !Array.isArray(raw.todos) || !Array.isArray(raw.taskIds)) return null;
@@ -175,6 +191,7 @@ function deserializeCheckpoint(raw: unknown): Checkpoint | null {
   state.offset = raw.offset;
   state.lineCount = raw.lineCount;
   state.compactionCount = raw.compactionCount;
+  state.droppedTodos = raw.droppedTodos;
   state.thinkingEffort = raw.thinkingEffort as ThinkingEffort;
   if (raw.sessionStart !== null) {
     if (!isStamp(raw.sessionStart)) return null;
