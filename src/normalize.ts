@@ -6,6 +6,7 @@
 
 import type { ClaudeCodeInput, QwenInput, RawInput, PrReviewState, RawPromptCache } from './types.js';
 import { AUTO_COMPACT_THRESHOLD, AUTO_COMPACT_WARNING_GAP, PR_REVIEW_STATES } from './types.js';
+import { resolveNearAutoCompact } from './auto-compact.js';
 
 export function isQwenInput(input: RawInput): input is QwenInput {
   const raw = input as unknown as Record<string, unknown>;
@@ -43,7 +44,7 @@ export interface NormalizedInput {
     usedPercentage: number;
     windowSize?: number;
     realUsedPercentage?: number;
-    /** True when context fill is in the 5pp window before the platform's auto-compact threshold. */
+    /** True shortly before the platform auto-compacts (see auto-compact.ts; legacy: 5pp before the fixed threshold). */
     nearAutoCompact: boolean;
   };
 
@@ -289,7 +290,8 @@ export function normalize(input: RawInput): NormalizedInput {
 
   // Per-turn cache denominator (Claude only): fresh input + cache_read + cache_creation
   // for the current turn. Used to compute a meaningful cache hit rate, since
-  // `cached` is per-turn while `total_input_tokens` is cumulative across the session.
+  // `cached` is per-turn. (On CC 2.1.336 `total_input_tokens` equals the current
+  // context, i.e. the sum of the current_usage input categories, not a session total.)
   // Requires a modern (≥ 2.1.x) payload with current_usage object fields — older
   // payloads that only expose total_input_tokens omit the denominator entirely.
   let cacheTurnDenominator: number | undefined;
@@ -301,37 +303,35 @@ export function normalize(input: RawInput): NormalizedInput {
   // (output_tokens excluded — per-turn, resets each call, causes bar jitter). More stable
   // than the hook-provided `used_percentage` near auto-compact thresholds.
   let realUsedPercentage: number | undefined;
+  let realTotalTokens: number | undefined;
   if (claude) {
-    const total = getRealUsageTotal(claude.context_window?.current_usage);
+    realTotalTokens = getRealUsageTotal(claude.context_window?.current_usage);
     const windowSize = claude.context_window?.context_window_size;
-    if (total !== undefined && windowSize) {
-      realUsedPercentage = Math.min(100, Math.round((total / windowSize) * 100 * 10) / 10);
+    if (realTotalTokens !== undefined && windowSize) {
+      realUsedPercentage = Math.min(100, Math.round((realTotalTokens / windowSize) * 100 * 10) / 10);
     }
   }
 
-  // Auto-compact proximity warning: fires when context fill is in the
-  // [threshold-gap, threshold) window. Uses realUsedPercentage when available
-  // (more accurate; excludes output tokens), falls back to usedPercentage for
-  // legacy payloads. Gated by platform (different thresholds Claude vs Qwen).
-  // For claude-code, honors CLAUDE_CODE_AUTO_COMPACT_WINDOW env var — a fill-%
-  // threshold (1-100) that mirrors Claude Code's own auto-compact trigger point.
-  // Users who changed this setting in Claude Code should set the same value here.
-  // Falls back to the hardcoded 84% default when absent or invalid.
+  // Auto-compact proximity warning (the ⚠ glyph). On Claude Code the compaction
+  // window varies (200K, 400K, 500K, 1M, or CLAUDE_CODE_AUTO_COMPACT_WINDOW as a
+  // token count), so auto-compact.ts derives it from the payload and returns
+  // undefined when it cannot; then the legacy rule applies: fill % within the
+  // GAP before the platform's fixed threshold (84% Claude, 70% Qwen), using
+  // realUsedPercentage when available (excludes output tokens).
   const effectivePct = realUsedPercentage ?? contextWindow.used_percentage ?? 0;
-  let platformAutoCompactThreshold = AUTO_COMPACT_THRESHOLD[platform];
-  if (platform === 'claude-code') {
-    const envVal = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
-    if (envVal !== undefined) {
-      // Use Number() + Number.isInteger() so floats ("75.5") and trailing-junk
-      // strings ("80abc") are rejected rather than silently truncated by parseInt.
-      const parsed = Number(envVal);
-      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 100) {
-        platformAutoCompactThreshold = parsed;
-      }
-    }
-  }
-  const nearAutoCompact = effectivePct >= (platformAutoCompactThreshold - AUTO_COMPACT_WARNING_GAP)
-    && effectivePct < platformAutoCompactThreshold;
+  const platformAutoCompactThreshold = AUTO_COMPACT_THRESHOLD[platform];
+  const derivedNearAutoCompact = platform === 'claude-code'
+    ? resolveNearAutoCompact({
+        totalTokens: realTotalTokens,
+        usedPercentage: contextWindow.used_percentage,
+        windowSize: contextWindow.context_window_size,
+        version: claude?.version,
+        env: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+      })
+    : undefined;
+  const nearAutoCompact = derivedNearAutoCompact
+    ?? (effectivePct >= (platformAutoCompactThreshold - AUTO_COMPACT_WARNING_GAP)
+      && effectivePct < platformAutoCompactThreshold);
 
   // Performance (Qwen only)
   let performance: NormalizedInput['performance'];

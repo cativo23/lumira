@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalize, sanitizeTermString, isQwenInput } from '../src/normalize.js';
@@ -476,18 +476,72 @@ describe('normalize', () => {
       expect(normalize(input).context.nearAutoCompact).toBe(false);
     });
 
-    it('nearAutoCompact honors CLAUDE_CODE_AUTO_COMPACT_WINDOW env var', () => {
-      // With env var = 60, the warning window is [55, 60).
-      // 57% context fill should trigger nearAutoCompact = true.
+    it('should_no_longer_read_the_env_var_as_a_percentage', () => {
       vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '60');
-      const input = claudeAt(57);
-      expect(normalize(input).context.nearAutoCompact).toBe(true);
-
-      // Without env var (default threshold = 80), [75, 80).
-      // 57% should NOT trigger nearAutoCompact.
-      vi.unstubAllEnvs();
       expect(normalize(claudeAt(57)).context.nearAutoCompact).toBe(false);
     });
+
+    describe('with the real compaction window (Claude Code >= 2.1.336)', () => {
+      const withUsage = (
+        total: number,
+        usedPercentage: number,
+        overrides: Partial<ClaudeCodeInput> = {},
+        windowSize = 1_000_000,
+      ): ClaudeCodeInput => ({
+        ...claudeInput,
+        version: '2.1.336',
+        ...overrides,
+        context_window: {
+          ...claudeInput.context_window,
+          context_window_size: windowSize,
+          used_percentage: usedPercentage,
+          current_usage: {
+            input_tokens: 2,
+            output_tokens: 100,
+            cache_read_input_tokens: total - 2 - 866,
+            cache_creation_input_tokens: 866,
+          },
+        },
+      });
+
+      it('should_light_before_a_500k_window_compacts', () => {
+        expect(normalize(withUsage(460_000, 92)).context.nearAutoCompact).toBe(true);
+      });
+
+      it('should_stay_off_on_the_live_capture', () => {
+        expect(normalize(withUsage(154_029, 31)).context.nearAutoCompact).toBe(false);
+      });
+
+      it('should_not_light_in_the_old_84_percent_band_of_a_1m_window', () => {
+        expect(normalize(withUsage(800_000, 84)).context.nearAutoCompact).toBe(false);
+      });
+
+      it('should_keep_the_84_percent_rule_on_older_versions', () => {
+        const input = withUsage(164_000, 82, { version: '2.1.335' }, 200_000);
+        expect(normalize(input).context.nearAutoCompact).toBe(true);
+      });
+
+      it('should_read_the_env_var_as_tokens_on_older_versions', () => {
+        vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '200000');
+        const input = withUsage(160_000, 80, { version: '2.1.330' });
+        expect(normalize(input).context.nearAutoCompact).toBe(true);
+      });
+
+      it('should_ignore_the_env_var_for_qwen', () => {
+        vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '200000');
+        expect(normalize(qwenAt(50)).context.nearAutoCompact).toBe(false);
+      });
+
+      it('should_not_throw_on_a_non_numeric_window_size', () => {
+        const input = withUsage(460_000, 92);
+        (input.context_window as unknown as Record<string, unknown>).context_window_size = '1000000';
+        expect(() => normalize(input)).not.toThrow();
+      });
+    });
+  });
+
+  beforeEach(() => {
+    vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '');
   });
 
   afterEach(() => {

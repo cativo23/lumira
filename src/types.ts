@@ -482,8 +482,9 @@ export const QUOTA_CRITICAL = 85;
  * Auto-compact threshold per platform — the % of context window at which
  * the platform automatically compacts the conversation history.
  *
- * - Claude Code: ~84% (hardcoded internally; reserves ~30K tokens for output generation).
- *   Not user-configurable in the main conversation. See anthropics/claude-code#34126.
+ * - Claude Code: ~84% of a 200K window (reserves ~33K tokens). This is only the FALLBACK:
+ *   the compaction window is configurable and 400K/500K/1M on current models, so the ⚠
+ *   glyph normally comes from auto-compact.ts (window derived from the payload).
  * - Qwen Code: 70% by default; user-configurable via
  *   `model.chatCompression.contextPercentageThreshold` in qwen settings.json.
  *   If a Qwen user changed that setting, they should mirror it in lumira's
