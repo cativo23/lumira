@@ -146,17 +146,18 @@ function buildMockContext(opts: PreviewOpts): RenderContext {
  * the context-bar auto-compact behavior they'll see in the live statusline.
  *
  * The platform thresholds referenced here are external constraints, not
- * lumira's: Claude Code auto-compacts at ~84% (hardcoded, reserves headroom
- * for output generation); Qwen Code defaults to 70% via the configurable
- * `model.chatCompression.contextPercentageThreshold`. The ⚠ glyph fires
- * 5pp before whichever applies — independent of user-tunable colour
- * thresholds, which track preference, not the platform's hard ceiling.
+ * lumira's: Claude Code compacts at a window that varies (200K, 400K, 500K,
+ * 1M, or CLAUDE_CODE_AUTO_COMPACT_WINDOW) minus ~33K tokens, which lumira
+ * reads from the payload on CC >= 2.1.336; Qwen Code defaults to 70% via the
+ * configurable `model.chatCompression.contextPercentageThreshold`. The ⚠
+ * glyph is independent of user-tunable colour thresholds, which track
+ * preference, not the platform's hard ceiling.
  */
 const CONTEXT_BAR_NOTE =
-  '\n  Context bar: ⚠ appears in the 5pp window before auto-compact fires (~84% on Claude Code,\n' +
-  '  70% default on Qwen Code). New defaults (warning 65 / critical 78) turn the bar red before\n' +
-  '  auto-compact triggers. Qwen users with a custom model.chatCompression.contextPercentageThreshold\n' +
-  '  should mirror that value in lumira\'s contextCriticalThreshold for accurate gating.\n';
+  '\n  Context bar: ⚠ appears in the last ~10K tokens before Claude Code auto-compacts. Lumira reads\n' +
+  '  the real window from Claude Code 2.1.336+ (or CLAUDE_CODE_AUTO_COMPACT_WINDOW, in tokens);\n' +
+  '  older versions use ~84%. Qwen Code: 5pp before its 70% default. Qwen users with a custom\n' +
+  '  model.chatCompression.contextPercentageThreshold should mirror it in contextCriticalThreshold.\n';
 
 export function buildPreview(opts: PreviewOpts, deps: BuildPreviewDeps = {}): string {
   const render = deps.render ?? defaultRender;

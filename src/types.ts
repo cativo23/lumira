@@ -450,14 +450,17 @@ export interface DisplayToggles {
    * Percentage at which the context bar turns orange and shows the fire icon. Default 65. Clamped [0,100].
    * Setting this ≤ 50 collapses the yellow zone; the bar jumps green→orange directly at this value.
    * Default lowered from 70 → 65 (issue #138) so the warning fires BEFORE the platform's silent
-   * auto-compact threshold (~84% on Claude, ~70% on Qwen).
+   * auto-compact threshold (~84% of a 200K window on Claude, ~70% on Qwen). The bar measures the
+   * FULL window, so on windows where Claude compacts earlier (400K/500K) it can stay green
+   * when compaction is close; the ⚠ glyph is what tracks the real window.
    */
   contextWarningThreshold: number;
   /**
    * Percentage at which the context bar turns red/blinking and shows the skull icon. Default 78.
    * Clamped [0,100]. Must be > contextWarningThreshold.
-   * Default lowered from 85 → 78 (issue #138) to stay below Claude's ~84% auto-compact threshold —
-   * users now see the red zone before context is silently compacted.
+   * Default lowered from 85 → 78 (issue #138) to stay below Claude's ~84% auto-compact threshold
+   * on a 200K window. On smaller compaction windows (400K/500K of a 1M model) the red zone
+   * comes after compaction; rely on the ⚠ glyph there.
    */
   contextCriticalThreshold: number;
 }
@@ -482,8 +485,9 @@ export const QUOTA_CRITICAL = 85;
  * Auto-compact threshold per platform — the % of context window at which
  * the platform automatically compacts the conversation history.
  *
- * - Claude Code: ~84% (hardcoded internally; reserves ~30K tokens for output generation).
- *   Not user-configurable in the main conversation. See anthropics/claude-code#34126.
+ * - Claude Code: ~84% of a 200K window (reserves ~33K tokens). This is only the FALLBACK:
+ *   the compaction window is configurable and 400K/500K/1M on current models, so the ⚠
+ *   glyph normally comes from auto-compact.ts (window derived from the payload).
  * - Qwen Code: 70% by default; user-configurable via
  *   `model.chatCompression.contextPercentageThreshold` in qwen settings.json.
  *   If a Qwen user changed that setting, they should mirror it in lumira's
