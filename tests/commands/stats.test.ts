@@ -100,6 +100,17 @@ describe('parseStatsArgs', () => {
 });
 
 describe('formatStatsOutput', () => {
+  it('should_say_when_the_totals_cover_only_part_of_a_long_transcript', () => {
+    const out = stripAnsi(formatStatsOutput(makeStats({ truncated: true }), { noColor: true, json: false }));
+    expect(out).toMatch(/Note: .*50,000 lines.*partial/i);
+    expect(JSON.parse(formatStatsOutput(makeStats({ truncated: true }), { noColor: true, json: true })).truncated).toBe(true);
+  });
+
+  it('should_stay_quiet_about_truncation_for_a_complete_transcript', () => {
+    const out = stripAnsi(formatStatsOutput(makeStats(), { noColor: true, json: false }));
+    expect(out).not.toContain('Note:');
+  });
+
   it('renders the full header line, tools, and burn rate when hasCostData', () => {
     const out = stripAnsi(formatStatsOutput(makeStats(), { noColor: true, json: false }));
     // Session header — duration + cost + tokens + cache hit

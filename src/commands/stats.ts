@@ -25,6 +25,7 @@ import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, isAbsolute } from 'node:path';
 import { aggregateStats, type SessionStats } from '../parsers/transcript-stats.js';
+import { MAX_LINES } from '../parsers/transcript.js';
 import { formatTokens, formatDuration, formatCost, formatBurnRate } from '../utils/format.js';
 import { stripAnsi } from '../render/colors.js';
 
@@ -164,6 +165,10 @@ export function formatStatsOutput(
   if (stats.hasCostData) {
     const burn = formatBurnRate(stats.costUsd, stats.durationMs);
     if (burn) lines.push(`Burn: ${burn}`);
+  }
+
+  if (stats.truncated) {
+    lines.push(`Note: this transcript is longer than ${MAX_LINES.toLocaleString('en-US')} lines; the totals above are partial.`);
   }
 
   const out = lines.join('\n');

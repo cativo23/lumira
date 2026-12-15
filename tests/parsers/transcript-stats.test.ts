@@ -191,7 +191,14 @@ describe('aggregateStats — edge cases', () => {
     expect(stats.inputTokens).toBeLessThanOrEqual(MAX_LINES);
     // And we DID parse a meaningful number of lines (not zero).
     expect(stats.inputTokens).toBeGreaterThan(MAX_LINES - 10);
+    expect(stats.truncated).toBe(true);
   }, 60_000);
+
+  it('should_not_flag_a_transcript_under_the_cap_as_truncated', async () => {
+    const p = join(workDir, 'small.jsonl');
+    writeFileSync(p, JSON.stringify({ type: 'assistant', timestamp: '2026-05-23T03:00:00.000Z', message: { id: 'm1', content: [{ type: 'text', text: 'x' }] } }) + '\n');
+    expect((await aggregateStats(p)).truncated).toBeFalsy();
+  });
 
   it('reports hasCostData=true when usage blocks exist but cost sums to zero', async () => {
     // Nuance: hasCostData reflects whether the platform IS providing token
