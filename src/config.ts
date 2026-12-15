@@ -57,6 +57,9 @@ const RESERVED_ID_NAMES = new Set([
  * could corrupt log output / status lines downstream.
  */
 // eslint-disable-next-line no-control-regex
+// Config strings are cut to a few dozen characters; never scan more than this
+// of a pasted one for escapes first (an unterminated OSC makes the scan quadratic).
+const MAX_RAW_TEXT = 1024;
 const DANGEROUS_ID_CHARS = /[\x00-\x1f/\\]/;
 
 function isValidCustomCommandId(id: string): boolean {
@@ -146,7 +149,7 @@ function parseValueMap(raw: unknown): CustomCommandValueTier[] | undefined {
     if (lt !== undefined) tier.lt = lt;
 
     if (typeof e.icon === 'string') {
-      const sanitized = stripUntrustedText(toSingleLine(e.icon)).slice(0, CUSTOM_COMMAND_MAX_ICON_LEN);
+      const sanitized = stripUntrustedText(toSingleLine(e.icon.slice(0, MAX_RAW_TEXT))).slice(0, CUSTOM_COMMAND_MAX_ICON_LEN);
       if (sanitized.length > 0) tier.icon = sanitized;
     }
     if (typeof e.color === 'string' && (CUSTOM_COMMAND_COLORS as readonly string[]).includes(e.color)) {
@@ -262,7 +265,7 @@ function parseCustomCommands(raw: unknown): CustomCommandsConfig {
     // like unsanitized stdout does. Capped short since it's meant to be a
     // one-glyph/one-word prefix, not a second segment of content.
     if (typeof e.label === 'string') {
-      const sanitizedLabel = stripUntrustedText(toSingleLine(e.label)).slice(0, CUSTOM_COMMAND_MAX_LABEL_LEN);
+      const sanitizedLabel = stripUntrustedText(toSingleLine(e.label.slice(0, MAX_RAW_TEXT))).slice(0, CUSTOM_COMMAND_MAX_LABEL_LEN);
       if (sanitizedLabel.length > 0) cmd.label = sanitizedLabel;
     }
     // cwd — must be an absolute path. Relative paths like '../../../etc'
@@ -276,7 +279,7 @@ function parseCustomCommands(raw: unknown): CustomCommandsConfig {
     // description — never rendered, exists purely so a widget pasted from
     // someone else's config.json explains itself (`lumira widget list`).
     if (typeof e.description === 'string') {
-      const sanitizedDescription = stripUntrustedText(toSingleLine(e.description)).slice(0, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN);
+      const sanitizedDescription = stripUntrustedText(toSingleLine(e.description.slice(0, MAX_RAW_TEXT))).slice(0, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN);
       if (sanitizedDescription.length > 0) cmd.description = sanitizedDescription;
     }
 

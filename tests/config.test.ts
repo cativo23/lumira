@@ -401,6 +401,16 @@ describe('loadConfig', () => {
       expect(loadConfig(dir).customCommands.commands[0].label).toBe('★');
     });
 
+    it('does not scan an enormous label for escapes before cutting it down', () => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({
+        customCommands: { enabled: true, commands: [{ id: 'a', command: ['echo'], line: 1, label: '\x1b]'.repeat(40_000) }] },
+      }));
+      const t0 = performance.now();
+      loadConfig(dir);
+      expect(performance.now() - t0).toBeLessThan(1000);
+    });
+
     it('truncates a label longer than 24 chars', () => {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'config.json'), JSON.stringify({
