@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execBg } from '../utils/exec-bg.js';
-import { createColors, stripAnsi } from '../render/colors.js';
+import { createColors, stripUntrustedText } from '../render/colors.js';
 import { loadConfig, resolveWidgetsKey } from '../config.js';
 import { parseWidgetValue, matchValueTier } from '../render/value-map.js';
 import { toSingleLine } from '../utils/format.js';
@@ -29,6 +29,12 @@ import { readCacheFile } from '../utils/custom-cache.js';
 import type { CustomCommand } from '../types.js';
 
 // ── constants ──────────────────────────────────────────────────────────────
+
+// Anything echoed to the user's terminal that came from a widget or a pasted config.
+const printable = (text: string): string => text.split('\n').map(line => {
+  const indent = /^[ \t]*/.exec(line)?.[0].replace(/\t/g, ' ') ?? '';
+  return indent + stripUntrustedText(line);
+}).join('\n');
 
 const CONFIG_FILE = 'config.json';
 const CONFIG_DIR = join('.config', 'lumira');
@@ -187,12 +193,12 @@ async function cmdList(name: string): Promise<Result> {
   const header = `${'id'.padEnd(20)} ${'line'.padEnd(6)} ${'refresh'.padEnd(10)} ${'tiers'.padEnd(7)} ${'description'.padEnd(30)} cmd`;
   const sep = '-'.repeat(header.length);
   const rows = commands.map(cmd => {
-    const id = cmd.id.padEnd(20);
+    const id = printable(cmd.id).padEnd(20);
     const line = String(cmd.line).padEnd(6);
     const refresh = `${cmd.refreshMs}ms`.padEnd(10);
     const tiers = (cmd.valueMap ? `${cmd.valueMap.length}` : '-').padEnd(7);
     const desc = (cmd.description ?? '').slice(0, 30).padEnd(30);
-    const cmdStr = cmd.command.join(' ');
+    const cmdStr = printable(cmd.command.join(' '));
     return `${id} ${line} ${refresh} ${tiers} ${desc} ${cmdStr}`;
   });
 
@@ -220,7 +226,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
   const cmd = commands.find(c => c.id === id);
 
   if (!cmd) {
-    const knownIds = commands.map(c => c.id).join(', ');
+    const knownIds = commands.map(c => printable(c.id)).join(', ');
     return fail(
       `lumira ${name} test: command id "${id}" not found.\n`
       + (knownIds ? `Known ids: ${knownIds}\n` : 'No commands configured.\n'),
@@ -241,13 +247,13 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
   });
 
   const lines: string[] = [
-    `Command: ${cmd.command.join(' ')}`,
+    `Command: ${printable(cmd.command.join(' '))}`,
     `Duration: ${result.durationMs}ms`,
   ];
 
   if (result.kind === 'ok') {
     lines.push(`Exit: 0 (ok)`);
-    lines.push(`Output:\n${result.stdout || '(empty)'}`);
+    lines.push(`Output:\n${printable(result.stdout) || '(empty)'}`);
     // valueMap diagnostics — this is the intended debugging surface for
     // "why didn't my tier match", since config parsing never warns to
     // stderr on an invalid/non-matching valueMap (see parseValueMap).
@@ -261,11 +267,11 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
         lines.push('valueMap: ignored (ansi is true — an ANSI-passthrough widget owns its own colors)');
       } else {
         // Same sanitization the renderer applies before parsing (toSingleLine
-        // then stripAnsi, see render/shared.ts) — parsing execBg's raw stdout
+        // then stripUntrustedText, see render/shared.ts) — parsing execBg's raw stdout
         // directly would report "not numeric" for output the renderer's tier
         // DOES match (e.g. colorized by the command itself, or with a
         // trailing newline).
-        const sanitized = stripAnsi(toSingleLine(result.stdout));
+        const sanitized = stripUntrustedText(toSingleLine(result.stdout));
         const parsedValue = parseWidgetValue(sanitized);
         if (parsedValue === null) {
           lines.push(`Parsed value: not numeric (valueMap will not apply — static label/color used instead)`);
@@ -280,14 +286,14 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
     }
   } else if (result.kind === 'nonzero') {
     lines.push(`Exit: ${result.exitCode} (nonzero)`);
-    if (result.stdout) lines.push(`Stdout:\n${result.stdout}`);
-    if (result.stderr) lines.push(`Stderr:\n${result.stderr}`);
+    if (result.stdout) lines.push(`Stdout:\n${printable(result.stdout)}`);
+    if (result.stderr) lines.push(`Stderr:\n${printable(result.stderr)}`);
   } else if (result.kind === 'timeout') {
     lines.push(`Exit: timeout (killed after ${cmd.timeoutMs}ms)`);
-    if (result.stdout) lines.push(`Stdout (partial):\n${result.stdout}`);
+    if (result.stdout) lines.push(`Stdout (partial):\n${printable(result.stdout)}`);
   } else {
     // spawn-error
-    lines.push(`Exit: spawn-error — ${(result as { kind: 'spawn-error'; message: string; durationMs: number }).message}`);
+    lines.push(`Exit: spawn-error — ${printable((result as { kind: 'spawn-error'; message: string; durationMs: number }).message)}`);
   }
 
   return ok(lines.join('\n') + '\n');
@@ -313,9 +319,10 @@ async function cmdLogs(): Promise<Result> {
     const dateStr = capturedAt > 0
       ? new Date(capturedAt).toLocaleString()
       : 'unknown';
-    const truncated = text.length > 100 ? text.slice(0, 100) + '…' : text;
+    const clean = printable(text);
+    const truncated = clean.length > 100 ? clean.slice(0, 100) + '…' : clean;
 
-    lines.push(`id: ${id}`);
+    lines.push(`id: ${printable(id)}`);
     lines.push(`  state:      ${state}`);
     lines.push(`  capturedAt: ${dateStr}`);
     lines.push(`  text:       ${truncated || '(empty)'}`);

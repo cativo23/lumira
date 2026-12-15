@@ -14,6 +14,8 @@ import type { PowerlineStyleName as CanonicalName } from '../types.js';
 
 const RESET = '\x1b[0m';
 const RESET_BG = '\x1b[49m';
+const SGR = /\x1b\[([0-9;]*)m/g;
+const SOFT_RESET = '\x1b[22;23;24;25;27;28;29;39;55m';
 
 export interface PowerlineSegment {
   text: string;
@@ -159,9 +161,29 @@ export function renderPowerline(
 
   const body = (seg: PowerlineSegment) => {
     const fg = seg.fg ?? DEFAULT_FG;
-    const parts = [bgEscape(seg.bg, mode), fgEscape(fg, mode), ' '];
-    if (seg.icon) { parts.push(seg.icon, ' '); }
-    parts.push(seg.text, ' ');
+    const fgSeq = fgEscape(fg, mode);
+    // A reset (\x1b[0m, \x1b[m, \x1b[0;31m, ...) or a background reset (49) in
+    // the text would drop the segment background and leave a gap until the next
+    // separator. Undo only attributes and foreground, restore the segment
+    // foreground, and keep whatever colour the same sequence goes on to set.
+    const keepBg = (t: string) => t.replace(SGR, (whole, params: string) => {
+      const ps = params.split(';');
+      const kept: string[] = [];
+      let reset = false;
+      for (let i = 0; i < ps.length; i++) {
+        const v = ps[i];
+        if (/^0*$/.test(v)) { reset = true; kept.length = 0; continue; }
+        if (/^0*49$/.test(v)) continue;
+        const arity = v === '38' || v === '48' ? (ps[i + 1] === '5' ? 3 : ps[i + 1] === '2' ? 5 : 1) : 1;
+        kept.push(...ps.slice(i, i + arity));
+        i += arity - 1;
+      }
+      if (!reset && kept.length === ps.length) return whole;
+      return (reset ? SOFT_RESET + fgSeq : '') + (kept.length ? `\x1b[${kept.join(';')}m` : '');
+    });
+    const parts = [bgEscape(seg.bg, mode), fgSeq, ' '];
+    if (seg.icon) { parts.push(keepBg(seg.icon), ' '); }
+    parts.push(keepBg(seg.text), ' ');
     return parts.join('');
   };
 

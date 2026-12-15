@@ -49,6 +49,56 @@ describe('powerline', () => {
     });
   });
 
+  describe('renderPowerline background continuity', () => {
+    const RESET_ALL = /\x1b\[0m|\x1b\[m/;
+
+    it.each(['arrow', 'diamond'] as const)('a full reset inside segment text does not clear the segment background (%s)', (name) => {
+      const out = renderPowerline(
+        [seg('\x1b[33mwarn\x1b[0m tail', RED, 100), seg('B', RED, 90)],
+        POWERLINE_STYLES[name], 'truecolor', 120,
+      );
+      const firstSegEnd = out.indexOf('tail');
+      expect(out.slice(0, firstSegEnd)).not.toMatch(RESET_ALL);
+    });
+
+    it.each([
+      ['reset then colour', '\x1b[0;31m', '\x1b[31m'],
+      ['padded reset', '\x1b[00m', ''],
+      ['empty-parameter reset', '\x1b[;m', ''],
+      ['reset after bold', '\x1b[1;0m', ''],
+      ['explicit background reset', '\x1b[49m', ''],
+    ])('keeps the background for a %s', (_label, seq, kept) => {
+      const out = renderPowerline([seg('a' + seq + 'b', RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
+      const body = out.slice(0, out.indexOf('b'));
+      expect(body).not.toContain(seq);
+      expect(body).toContain(kept);
+      if (!seq.includes('49')) expect(body).toContain('\x1b[22;23;24;25;27;28;29;39;55m');
+    });
+
+    it('leaves colour codes that contain a zero inside a 256/truecolor argument alone', () => {
+      const text = 'a\x1b[38;5;0mb\x1b[38;2;0;0;0mc';
+      const out = renderPowerline([seg(text, RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
+      expect(out).toContain('\x1b[38;5;0mb\x1b[38;2;0;0;0mc');
+    });
+
+    it('also undoes strikethrough, conceal and overline that a reset used to clear', () => {
+      const out = renderPowerline([seg('\x1b[9mold\x1b[0m new', RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
+      const m = out.match(/\x1b\[([0-9;]+)m(?=\x1b\[38;2;255;255;255m new)/);
+      const codes = (m?.[1] ?? '').split(';');
+      for (const c of ['28', '29', '55']) expect(codes).toContain(c);
+    });
+
+    it('also rewrites the short reset form', () => {
+      const out = renderPowerline([seg('\x1b[33mwarn\x1b[m tail', RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
+      expect(out.slice(0, out.indexOf('tail'))).not.toMatch(RESET_ALL);
+    });
+
+    it('clears the text styling after the reset and restores the segment foreground', () => {
+      const out = renderPowerline([seg('\x1b[33mwarn\x1b[0m tail', RED, 100)], POWERLINE_STYLES.arrow, 'truecolor', 120);
+      expect(out).toContain('\x1b[22;23;24;25;27;28;29;39;55m\x1b[38;2;255;255;255m tail');
+    });
+  });
+
   describe('renderPowerline', () => {
     it('emits arrow separator between segments in truecolor mode', () => {
       const out = renderPowerline(

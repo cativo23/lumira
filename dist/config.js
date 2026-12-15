@@ -2,7 +2,7 @@ import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync } from '
 import { join, dirname, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { DEFAULT_CONFIG, DEFAULT_DISPLAY, DEFAULT_CONTEXT_WARNING_THRESHOLD, DEFAULT_CONTEXT_CRITICAL_THRESHOLD, POWERLINE_STYLE_NAMES, CUSTOM_COMMAND_MAX_TIMEOUT_MS, CUSTOM_COMMAND_MAX_BYTES, CUSTOM_COMMAND_MAX_ENV_ENTRIES, CUSTOM_COMMAND_MIN_REFRESH_MS, CUSTOM_COMMAND_MAX_REFRESH_MS, CUSTOM_COMMAND_VALID_LINES, CUSTOM_COMMAND_ERROR_BEHAVIORS, CUSTOM_COMMAND_COLORS, CUSTOM_COMMAND_MAX_LABEL_LEN, CUSTOM_COMMAND_MAX_VALUE_TIERS, CUSTOM_COMMAND_MAX_ICON_LEN, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN, } from './types.js';
-import { stripAnsi } from './render/colors.js';
+import { stripUntrustedText } from './render/colors.js';
 import { toSingleLine } from './utils/format.js';
 import { readJsonObject, writeTarget } from './utils/json-file.js';
 /**
@@ -30,6 +30,9 @@ const RESERVED_ID_NAMES = new Set([
  * could corrupt log output / status lines downstream.
  */
 // eslint-disable-next-line no-control-regex
+// Config strings are cut to a few dozen characters; never scan more than this
+// of a pasted one for escapes first (an unterminated OSC makes the scan quadratic).
+const MAX_RAW_TEXT = 1024;
 const DANGEROUS_ID_CHARS = /[\x00-\x1f/\\]/;
 function isValidCustomCommandId(id) {
     if (id.length === 0 || id.length > 64)
@@ -118,7 +121,7 @@ function parseValueMap(raw) {
         if (lt !== undefined)
             tier.lt = lt;
         if (typeof e.icon === 'string') {
-            const sanitized = toSingleLine(stripAnsi(e.icon)).slice(0, CUSTOM_COMMAND_MAX_ICON_LEN);
+            const sanitized = stripUntrustedText(toSingleLine(e.icon.slice(0, MAX_RAW_TEXT))).slice(0, CUSTOM_COMMAND_MAX_ICON_LEN);
             if (sanitized.length > 0)
                 tier.icon = sanitized;
         }
@@ -228,12 +231,12 @@ function parseCustomCommands(raw) {
             onTimeout,
             ansi,
         };
-        // label — sanitized the same way command output is (stripAnsi + toSingleLine):
+        // label — sanitized the same way command output is (toSingleLine + stripUntrustedText):
         // a raw \n or embedded ANSI escape here would break the statusline exactly
         // like unsanitized stdout does. Capped short since it's meant to be a
         // one-glyph/one-word prefix, not a second segment of content.
         if (typeof e.label === 'string') {
-            const sanitizedLabel = toSingleLine(stripAnsi(e.label)).slice(0, CUSTOM_COMMAND_MAX_LABEL_LEN);
+            const sanitizedLabel = stripUntrustedText(toSingleLine(e.label.slice(0, MAX_RAW_TEXT))).slice(0, CUSTOM_COMMAND_MAX_LABEL_LEN);
             if (sanitizedLabel.length > 0)
                 cmd.label = sanitizedLabel;
         }
@@ -248,7 +251,7 @@ function parseCustomCommands(raw) {
         // description — never rendered, exists purely so a widget pasted from
         // someone else's config.json explains itself (`lumira widget list`).
         if (typeof e.description === 'string') {
-            const sanitizedDescription = toSingleLine(stripAnsi(e.description)).slice(0, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN);
+            const sanitizedDescription = stripUntrustedText(toSingleLine(e.description.slice(0, MAX_RAW_TEXT))).slice(0, CUSTOM_COMMAND_MAX_DESCRIPTION_LEN);
             if (sanitizedDescription.length > 0)
                 cmd.description = sanitizedDescription;
         }

@@ -7,6 +7,8 @@ import { rgbTo256Index } from '../themes.js';
 // `sep.fg = current.bg, sep.bg = next.bg` to produce the blend effect.
 const RESET = '\x1b[0m';
 const RESET_BG = '\x1b[49m';
+const SGR = /\x1b\[([0-9;]*)m/g;
+const SOFT_RESET = '\x1b[22;23;24;25;27;28;29;39;55m';
 export const POWERLINE_STYLES = {
     arrow: { sep: '', sepWidth: 1 },
     flame: { sep: '', sepWidth: 1 },
@@ -122,11 +124,37 @@ export function renderPowerline(segments, style, mode, cols) {
     const out = [];
     const body = (seg) => {
         const fg = seg.fg ?? DEFAULT_FG;
-        const parts = [bgEscape(seg.bg, mode), fgEscape(fg, mode), ' '];
+        const fgSeq = fgEscape(fg, mode);
+        // A reset (\x1b[0m, \x1b[m, \x1b[0;31m, ...) or a background reset (49) in
+        // the text would drop the segment background and leave a gap until the next
+        // separator. Undo only attributes and foreground, restore the segment
+        // foreground, and keep whatever colour the same sequence goes on to set.
+        const keepBg = (t) => t.replace(SGR, (whole, params) => {
+            const ps = params.split(';');
+            const kept = [];
+            let reset = false;
+            for (let i = 0; i < ps.length; i++) {
+                const v = ps[i];
+                if (/^0*$/.test(v)) {
+                    reset = true;
+                    kept.length = 0;
+                    continue;
+                }
+                if (/^0*49$/.test(v))
+                    continue;
+                const arity = v === '38' || v === '48' ? (ps[i + 1] === '5' ? 3 : ps[i + 1] === '2' ? 5 : 1) : 1;
+                kept.push(...ps.slice(i, i + arity));
+                i += arity - 1;
+            }
+            if (!reset && kept.length === ps.length)
+                return whole;
+            return (reset ? SOFT_RESET + fgSeq : '') + (kept.length ? `\x1b[${kept.join(';')}m` : '');
+        });
+        const parts = [bgEscape(seg.bg, mode), fgSeq, ' '];
         if (seg.icon) {
-            parts.push(seg.icon, ' ');
+            parts.push(keepBg(seg.icon), ' ');
         }
-        parts.push(seg.text, ' ');
+        parts.push(keepBg(seg.text), ' ');
         return parts.join('');
     };
     if (style.gap) {

@@ -1,5 +1,5 @@
 import { NERD_ICONS, type IconSet } from './icons.js';
-import { getContextColor, stripAnsi, type Colors } from './colors.js';
+import { getContextColor, stripUntrustedText, type Colors } from './colors.js';
 import { formatTokens, toSingleLine } from '../utils/format.js';
 import { DEFAULT_CONTEXT_WARNING_THRESHOLD, DEFAULT_CONTEXT_CRITICAL_THRESHOLD, type GitStatus, type TranscriptData, type CustomCommand, type CustomCommandValueTier } from '../types.js';
 import type { NormalizedInput } from '../normalize.js';
@@ -171,7 +171,7 @@ export function renderCustomCommand(output: CustomCommandOutput, c: Colors): str
   // Strip ANSI from user output unless explicitly opted in. Stripping happens
   // *before* label concatenation so the label can't end up sandwiched inside
   // an unclosed escape sequence.
-  const core = output.ansi ? sanitized : stripAnsi(sanitized);
+  const core = output.ansi ? sanitized : stripUntrustedText(sanitized);
 
   // An entry that sanitizes down to nothing (whitespace-only stdout, or a
   // legacy cache entry that was only a newline) must render as fully absent —

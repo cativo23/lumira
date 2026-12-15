@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createColors, stripAnsi, detectColorMode, getContextColor, getQuotaColor, getPaceColor, getCacheHitColor, getCacheHitTier, getApiLatencyTier, getApiLatencyColor } from '../../src/render/colors.js';
+import { createColors, stripAnsi, stripUntrustedText, detectColorMode, getContextColor, getQuotaColor, getPaceColor, getCacheHitColor, getCacheHitTier, getApiLatencyTier, getApiLatencyColor } from '../../src/render/colors.js';
 
 describe('stripAnsi', () => {
   it('removes ANSI escape codes', () => {
@@ -8,6 +8,9 @@ describe('stripAnsi', () => {
     expect(stripAnsi('\x1b[38;2;255;0;0mred\x1b[0m')).toBe('red');
   });
   it('returns plain string unchanged', () => { expect(stripAnsi('hello world')).toBe('hello world'); });
+  it('does not let a nested escape reassemble into a clear-screen after one pass', () => {
+    expect(stripAnsi('a\x1b[2\x1b[0mJb')).toBe('ab');
+  });
 });
 
 describe('detectColorMode', () => {
@@ -193,5 +196,47 @@ describe('getApiLatencyColor', () => {
   it('should_return_orange_when_critical (>=90)', () => {
     expect(getApiLatencyColor(90)).toBe('orange');
     expect(getApiLatencyColor(100)).toBe('orange');
+  });
+});
+
+describe('stripUntrustedText', () => {
+  it('leaves no escape character behind however deeply the sequences nest', () => {
+    expect(stripUntrustedText('a\x1b[\x1b[2\x1b[0m\x1b[0m2Jb')).not.toContain('\x1b');
+    expect(stripUntrustedText('\x1b['.repeat(50) + 'm'.repeat(50))).not.toContain('\x1b');
+  });
+  it('stays fast on hostile input the single-pass-to-fixpoint loop took seconds on', () => {
+    // 3.5 KB of unterminated OSC openers plus deeply nested CSI: ~1.6 s with an
+    // unbounded loop, tens of ms capped. The threshold sits far from both.
+    const hostile = '\x1b]'.repeat(700) + '\x1b['.repeat(700) + 'm'.repeat(700);
+    const t0 = performance.now();
+    const out = stripUntrustedText(hostile);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(out).not.toContain('\x1b');
+  });
+  it('keeps the zero-width joiner so emoji sequences survive', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    expect(stripUntrustedText(family)).toBe(family);
+    expect(stripUntrustedText('\u{1F3F3}\uFE0F\u200D\u{1F308}')).toBe('\u{1F3F3}\uFE0F\u200D\u{1F308}');
+  });
+  it('turns a tab into a space instead of gluing the words together', () => {
+    expect(stripUntrustedText('12\tfiles')).toBe('12 files');
+  });
+  it('removes the Arabic letter mark, word joiner and BOM', () => {
+    expect(stripUntrustedText('a\u061Cb\u2060c\uFEFFd')).toBe('abcd');
+  });
+  it('removes a reassembled clear-screen', () => {
+    expect(stripUntrustedText('a\x1b[2\x1b[0mJb')).toBe('ab');
+  });
+  it('removes BEL, backspace and other C0 controls', () => {
+    expect(stripUntrustedText('a\x07b\x08c\x00d')).toBe('abcd');
+  });
+  it('removes the C1 CSI introducer', () => {
+    expect(stripUntrustedText('a\x9b2Jb')).not.toContain('\x9b');
+  });
+  it('removes bidi overrides and zero-width characters', () => {
+    expect(stripUntrustedText('a\u202eb\u200bc')).toBe('abc');
+  });
+  it('keeps ordinary text, unicode and spaces', () => {
+    expect(stripUntrustedText('héllo 世界 ✓')).toBe('héllo 世界 ✓');
   });
 });
