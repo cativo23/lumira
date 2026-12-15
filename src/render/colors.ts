@@ -76,23 +76,30 @@ export const ANSI_SEQUENCE = /\x1b\[\??[0-9;]*[a-zA-Z]|\x1b\][\s\S]*?(?:\x07|\x1
 const ANSI_SEQUENCE_G = new RegExp(ANSI_SEQUENCE.source, 'g');
 
 // A single pass can reassemble an escape from the pieces around a removed one
-// (`\x1b[2\x1b[0mJ` → `\x1b[2J`, clear screen), so repeat until stable. Each
-// pass strictly shortens the string, which bounds the loop.
+// (`\x1b[2\x1b[0mJ` → `\x1b[2J`, clear screen), so repeat. The count is capped:
+// every pass is linear (quadratic with unterminated OSC), and a hostile string
+// can nest sequences far deeper than any real one. Whatever a capped run leaves
+// behind is neutralised by stripUntrustedText, which removes every ESC.
+const MAX_STRIP_PASSES = 4;
+
 export function stripAnsi(str: string): string {
-  let prev = str;
-  for (;;) {
-    const next = prev.replace(ANSI_SEQUENCE_G, '');
-    if (next === prev) return next;
-    prev = next;
+  let cur = str;
+  for (let i = 0; i < MAX_STRIP_PASSES; i++) {
+    const next = cur.replace(ANSI_SEQUENCE_G, '');
+    if (next === cur) break;
+    cur = next;
   }
+  return cur;
 }
 
 // For text from outside lumira (custom widget stdout, config strings): escape
 // sequences first, then whatever control characters remain (a bare ESC, BEL,
-// BS, the C1 range incl. 0x9b CSI, bidi and zero-width characters). Line
-// breaks must be collapsed by the caller beforehand; they are removed here.
+// BS, the C1 range incl. 0x9b CSI, bidi and zero-width characters, but not the
+// joiners emoji need). Tabs become spaces; other line breaks must be collapsed
+// by the caller beforehand, they are removed here.
 export function stripUntrustedText(str: string): string {
-  return stripAnsi(str).replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, '');
+  return stripAnsi(str.replace(/\t/g, ' '))
+    .replace(/[\x00-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u202a-\u202e\u2028\u2029\u2060\u2066-\u2069\ufeff]/g, '');
 }
 
 export function detectColorMode(): ColorMode {

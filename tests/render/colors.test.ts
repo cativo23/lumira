@@ -11,9 +11,6 @@ describe('stripAnsi', () => {
   it('does not let a nested escape reassemble into a clear-screen after one pass', () => {
     expect(stripAnsi('a\x1b[2\x1b[0mJb')).toBe('ab');
   });
-  it('removes escapes nested several levels deep', () => {
-    expect(stripAnsi('a\x1b[\x1b[2\x1b[0m\x1b[0m2Jb')).not.toContain('\x1b');
-  });
 });
 
 describe('detectColorMode', () => {
@@ -203,6 +200,28 @@ describe('getApiLatencyColor', () => {
 });
 
 describe('stripUntrustedText', () => {
+  it('leaves no escape character behind however deeply the sequences nest', () => {
+    expect(stripUntrustedText('a\x1b[\x1b[2\x1b[0m\x1b[0m2Jb')).not.toContain('\x1b');
+    expect(stripUntrustedText('\x1b['.repeat(50) + 'm'.repeat(50))).not.toContain('\x1b');
+  });
+  it('stays fast on a hostile 4 KB string of nested and unterminated sequences', () => {
+    const hostile = ('\x1b]'.repeat(1000) + '\x1b['.repeat(1000) + 'm'.repeat(1000)).slice(0, 4096);
+    const t0 = performance.now();
+    const out = stripUntrustedText(hostile);
+    expect(performance.now() - t0).toBeLessThan(150);
+    expect(out).not.toContain('\x1b');
+  });
+  it('keeps the zero-width joiner so emoji sequences survive', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    expect(stripUntrustedText(family)).toBe(family);
+    expect(stripUntrustedText('\u{1F3F3}\uFE0F\u200D\u{1F308}')).toBe('\u{1F3F3}\uFE0F\u200D\u{1F308}');
+  });
+  it('turns a tab into a space instead of gluing the words together', () => {
+    expect(stripUntrustedText('12\tfiles')).toBe('12 files');
+  });
+  it('removes the Arabic letter mark, word joiner and BOM', () => {
+    expect(stripUntrustedText('a\u061Cb\u2060c\uFEFFd')).toBe('abcd');
+  });
   it('removes a reassembled clear-screen', () => {
     expect(stripUntrustedText('a\x1b[2\x1b[0mJb')).toBe('ab');
   });
