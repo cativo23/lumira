@@ -26,15 +26,30 @@ describe('execBg', () => {
       timeoutMs: 1500,
       maxBytes: 100,
     });
-    // We may either receive 'ok' (exit 0 after kill on some platforms) or 'nonzero'.
-    expect(['ok', 'nonzero']).toContain(result.kind);
+    // A byte-cap kill is a success with a cut-off body, never an error: the
+    // renderer hides `nonzero` results under onError:'hide'.
+    expect(result.kind).toBe('ok');
     if (result.kind === 'ok') {
       expect(result.truncated).toBe(true);
       expect(result.stdout.length).toBe(100);
-    } else if (result.kind === 'nonzero') {
-      expect(result.stdout.length).toBe(100);
     }
   }, 3000);
+
+  it('settles after the kill grace even when a setsid descendant keeps the pipe open', async () => {
+    const holder = "require('child_process').spawn('sleep',['3'],{detached:true,stdio:['ignore','inherit','ignore']}); setInterval(() => {}, 1000)";
+    const start = Date.now();
+    const result = await execBg({ command: ['node', '-e', holder], timeoutMs: 200, maxBytes: 1024 });
+    expect(Date.now() - start).toBeLessThan(1500);
+    expect(result.kind).toBe('timeout');
+  }, 6000);
+
+  it('settles on a byte-cap kill even when a setsid descendant keeps the pipe open', async () => {
+    const holder = "require('child_process').spawn('sleep',['3'],{detached:true,stdio:['ignore','inherit','ignore']}); setInterval(() => process.stdout.write('x'.repeat(1000)), 5)";
+    const start = Date.now();
+    const result = await execBg({ command: ['node', '-e', holder], timeoutMs: 1800, maxBytes: 100 });
+    expect(Date.now() - start).toBeLessThan(1500);
+    expect(result.kind).toBe('ok');
+  }, 6000);
 
   it('returns timeout when wall-clock exceeded', async () => {
     const start = Date.now();
