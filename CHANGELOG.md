@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `STATE.md` saved with Windows (CRLF) line endings no longer loses its frontmatter.** The GSD line dropped the milestone, status and progress for those files.
+- **The token-speed readout is kept per session.** Two Claude Code sessions open at once used to overwrite each other's last sample and show a blank or wrong speed.
+- **A hostile `.mcp.json` or `.planning/STATE.md` can't freeze the statusline.** A symlink to `/dev/zero` or a named pipe in a repo made lumira read forever; those files are now opened without blocking, must be regular files and are read up to 64 KB.
+- **The temp cache (`/tmp/lumira-<uid>`) is only used when it belongs to you and isn't writable by others or a symlink.** Otherwise lumira skips it instead of trusting a directory another local user could have created. The git branch read back from that cache is sanitised too.
+- **A runaway task list no longer turns off transcript resume.** Past 20,000 tasks the oldest are trimmed from the checkpoint instead of the checkpoint being skipped (which re-parsed 50K lines on every refresh). `LUMIRA_DEBUG=1` now logs both the trim and any checkpoint skipped for size.
+
 ## [1.24.0] - 2026-12-15
 
 ### Changed
