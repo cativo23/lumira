@@ -12,8 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  # The tests run on Linux and macOS with every supported Node (engines is
-  # >=22). Windows is not here yet: its suite has failures still to fix. The
+  # The tests run on Linux with every supported Node (engines is >=22). macOS
+  # and Windows are not here: GitHub gave the macOS legs no runner (cancelled
+  # after 15 min, no step ran) and the Windows suite still has failures. The
   # guards below (coverage floors, type check, dist drift, bundle size, theme
   # contrast) depend on GNU tools or are platform-independent, so they run once.
   matrix:
@@ -22,13 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: [22, 24]
-        exclude:
-          # GitHub gave this leg no macOS runner twice (cancelled after 15 min,
-          # no step ran). Node 24 stays covered on Linux.
-          - os: macos-latest
-            node: 24
     defaults:
       run:
         shell: bash
