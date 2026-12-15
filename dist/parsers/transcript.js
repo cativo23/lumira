@@ -199,6 +199,7 @@ function applyLine(state, line) {
                 }
                 if (block.name === 'TodoWrite' && block.input?.todos && Array.isArray(block.input.todos)) {
                     const existingById = new Map(state.todos.map(t => [t.id || t.content, t]));
+                    state.droppedTodos = 0;
                     state.todos = block.input.todos
                         .filter((t) => t.content === undefined || typeof t.content === 'string')
                         .map((t) => {

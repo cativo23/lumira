@@ -43,7 +43,7 @@ export function getMcpInfo(cwd: string, reader: McpReader = defaultReader): McpI
       // `env` / `args` which often carry API tokens — never log the raw object.
       if (log.enabled && added.length > 0) log('loaded from', p, added);
     } catch (err) {
-      log('malformed JSON:', p, (err as Error).message);
+      log('unreadable or malformed:', p, (err as Error).message);
     }
   }
 

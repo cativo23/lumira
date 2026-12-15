@@ -348,6 +348,26 @@ describe('transcript checkpoint resume', () => {
       expect(doneNumbers(resumed.todos)).toEqual([String(count - 3)]);
     });
 
+    it('keeps numeric ids exact across a second trim on top of an already-trimmed checkpoint', async () => {
+      writeFileSync(file, body(false));
+      await warm(file);
+      const extra = 600;
+      appendFileSync(file, Array.from({ length: extra }, (_, i) => create(count + i, false)).join(''));
+      await warm(file);
+      const total = count + extra;
+      appendFileSync(file, update(String(total - 2)) + update('5'));
+      expect(doneNumbers((await warm(file)).todos)).toEqual([String(total - 3)]);
+    });
+
+    it('does not carry the trim offset over a TodoWrite that replaces the whole list', async () => {
+      writeFileSync(file, body(false));
+      await warm(file);
+      const todoWrite = line({ type: 'tool_use', id: 'tw', name: 'TodoWrite', input: { todos: [{ content: 'alpha', status: 'pending' }, { content: 'beta', status: 'pending' }, { content: 'gamma', status: 'pending' }] } });
+      appendFileSync(file, todoWrite + update('2'));
+      const resumed = await warm(file);
+      expect(resumed.todos.filter(t => t.status === 'completed').map(t => t.content)).toEqual(['beta']);
+    });
+
     describe('the debug log', () => {
       const prev = process.env['LUMIRA_DEBUG'];
       let written: string[];

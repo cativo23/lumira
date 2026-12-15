@@ -37,7 +37,7 @@ export function getMcpInfo(cwd, reader = defaultReader) {
                 log('loaded from', p, added);
         }
         catch (err) {
-            log('malformed JSON:', p, err.message);
+            log('unreadable or malformed:', p, err.message);
         }
     }
     if (servers.length === 0)

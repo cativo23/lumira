@@ -214,6 +214,7 @@ function applyLine(state: ParseState, line: string): void {
 
         if (block.name === 'TodoWrite' && block.input?.todos && Array.isArray(block.input.todos)) {
           const existingById = new Map(state.todos.map(t => [t.id || t.content, t]));
+          state.droppedTodos = 0;
           state.todos = block.input.todos
             .filter((t: { content?: unknown }) => t.content === undefined || typeof t.content === 'string')
             .map((t: { id?: string; content?: string; status?: string }) => {

@@ -63,7 +63,7 @@ describe('getTokenSpeed', () => {
   it('never builds a cache path from the raw session id', () => {
     const ctx = { used_percentage: 50, remaining_percentage: 50, current_usage: { output_tokens: 1 } };
     getTokenSpeed(ctx, dir, '../../etc/passwd');
-    const files = readdirSync(join(dir, `lumira-${process.getuid?.() ?? 'default'}`));
+    const files = readdirSync(join(dir, readdirSync(dir).find(d => d.startsWith('lumira-'))!));
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^speed-[0-9a-f]{16}\.json$/);
   });
