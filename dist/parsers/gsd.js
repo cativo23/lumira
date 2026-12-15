@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { sanitizeTermString } from '../normalize.js';
 import { debug } from '../utils/debug.js';
 import { semverCompare } from '../utils/semver.js';
+import { readBoundedText } from '../utils/bounded-read.js';
 const log = debug('gsd');
 // Max directory levels to walk upward looking for .planning/STATE.md
 const STATE_WALK_MAX = 10;
@@ -208,7 +209,7 @@ function readUpdateCache(openGsdCacheFile, sharedCacheFile, legacyCacheFile) {
         if (!existsSync(file))
             continue;
         try {
-            const parsed = JSON.parse(readFileSync(file, 'utf8'));
+            const parsed = JSON.parse(readBoundedText(file));
             if (parsed.update_available) {
                 result.updateAvailable = true;
                 log('update cache:', source, file);
@@ -245,7 +246,7 @@ export function getGsdInfo(cwd, opts = {}) {
     if (stateFile) {
         log('STATE.md found:', stateFile);
         try {
-            const state = parseStateMd(readFileSync(stateFile, 'utf8'));
+            const state = parseStateMd(readBoundedText(stateFile));
             hasResume = state.resumeFile !== undefined;
             const formatted = formatState(state);
             if (formatted) {

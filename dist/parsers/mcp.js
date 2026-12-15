@@ -1,9 +1,10 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { debug } from '../utils/debug.js';
+import { readBoundedText } from '../utils/bounded-read.js';
 const log = debug('mcp');
-const defaultReader = { existsSync, readFileSync };
+const defaultReader = { existsSync, readFileSync: (path) => readBoundedText(path) };
 /**
  * Read MCP server configurations from .mcp.json files.
  * Checks both cwd and ~/.claude/ for server definitions.

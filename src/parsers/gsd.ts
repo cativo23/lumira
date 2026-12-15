@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { GsdInfo } from '../types.js';
 import { sanitizeTermString } from '../normalize.js';
 import { debug } from '../utils/debug.js';
 import { semverCompare } from '../utils/semver.js';
+import { readBoundedText } from '../utils/bounded-read.js';
 
 const log = debug('gsd');
 
@@ -229,7 +230,7 @@ function readUpdateCache(openGsdCacheFile: string, sharedCacheFile: string, lega
   for (const [source, file] of candidates) {
     if (!existsSync(file)) continue;
     try {
-      const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
+      const parsed = JSON.parse(readBoundedText(file)) as {
         update_available?: boolean;
         stale_hooks?: string[];
         installed?: string;
@@ -283,7 +284,7 @@ export function getGsdInfo(cwd: string, opts: GsdInfoOptions = {}): GsdInfo | nu
   if (stateFile) {
     log('STATE.md found:', stateFile);
     try {
-      const state = parseStateMd(readFileSync(stateFile, 'utf8'));
+      const state = parseStateMd(readBoundedText(stateFile));
       hasResume = state.resumeFile !== undefined;
       const formatted = formatState(state);
       if (formatted) {

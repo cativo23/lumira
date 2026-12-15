@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -189,6 +190,19 @@ describe('getGsdInfo', () => {
   function writeOpenGsdCache(json: string): void {
     writeFileSync(opts.openGsdCacheFile, json);
   }
+
+  it('reads at most 64 KB of STATE.md', () => {
+    writeState(`---\nstatus: executing\n---\n${'x'.repeat(70 * 1024)}\nPhase: 3 of 5 (auth)`);
+    const info = getGsdInfo(dir, opts);
+    expect(info?.currentTask).toContain('executing');
+    expect(info?.currentTask).not.toContain('auth');
+  });
+
+  it.skipIf(process.platform === 'win32')('does not hang on a STATE.md that is a FIFO', () => {
+    mkdirSync(join(dir, '.planning'), { recursive: true });
+    execFileSync('mkfifo', [join(dir, '.planning', 'STATE.md')]);
+    expect(getGsdInfo(dir, opts)).toBeNull();
+  }, 3000);
 
   // ── signal gating ─────────────────────────────────────────────────────────
   it('returns null when there is no STATE.md ancestor and no update cache', () => {

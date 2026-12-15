@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { homedir } from 'node:os';
 import { getMcpInfo, type McpReader } from '../../src/parsers/mcp.js';
 
@@ -71,5 +74,26 @@ describe('getMcpInfo', () => {
       '/project/.mcp.json': JSON.stringify({ mcpServers: null }),
     });
     expect(getMcpInfo('/project', reader)).toBeNull();
+  });
+});
+
+describe('getMcpInfo default reader', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'lumira-mcp-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it('does not read past 64 KB of a .mcp.json', () => {
+    const servers: Record<string, unknown> = {};
+    for (let i = 0; i < 6000; i++) servers[`server-${i}`] = { command: 'node' };
+    const text = JSON.stringify({ mcpServers: servers });
+    expect(text.length).toBeGreaterThan(64 * 1024);
+    writeFileSync(join(dir, '.mcp.json'), text);
+    const names = getMcpInfo(dir)?.servers.map(s => s.name) ?? [];
+    expect(names.some(n => n.startsWith('server-'))).toBe(false);
+  });
+
+  it('still reads a normal .mcp.json from disk', () => {
+    writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { a: { command: 'x' } } }));
+    expect(getMcpInfo(dir)?.servers.map(s => s.name)).toContain('a');
   });
 });
