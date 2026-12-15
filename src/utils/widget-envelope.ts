@@ -1,3 +1,5 @@
+import type { Platform } from '../normalize.js';
+
 /**
  * The JSON a custom widget receives on stdin (issue #143). One builder for the
  * real refresh (index.ts) and `lumira widget test`, so the two cannot drift.
@@ -7,7 +9,7 @@
  * meaning are exposed. Documented as the user-facing contract.
  */
 export interface WidgetEnvelopeFields {
-  platform: string;
+  platform: Platform;
   model: string;
   cwd: string;
   contextWindow: unknown;

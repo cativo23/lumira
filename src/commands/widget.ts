@@ -17,7 +17,8 @@
  * - Return type: Promise<{ output: string; exitCode: number }> so the
  *   dispatcher can set process.exitCode.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execBg } from '../utils/exec-bg.js';
@@ -87,9 +88,16 @@ function writeConfigRaw(value: Record<string, unknown>): void {
   const p = configPath();
   const target = writeTarget(p);
   mkdirSync(dirname(target), { recursive: true });
-  const tmp = `${target}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, target);
+  // Exclusive create under a unique name: a pre-planted symlink or file at a
+  // predictable temp path must never be written through or reused.
+  const tmp = `${target}.${randomBytes(8).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    renameSync(tmp, target);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* never created */ }
+    throw e;
+  }
 }
 
 /**
@@ -271,7 +279,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
 
   if (result.kind === 'ok') {
     lines.push(`Exit: 0 (ok)`);
-    if (result.truncated) lines.push(`Truncated: output was cut at ${cmd.maxBytes} bytes and the command was stopped`);
+    if (result.truncated) lines.push(`Truncated: output reached maxBytes (${cmd.maxBytes}); anything more was dropped and the command was stopped if still running. The statusline shows it with a trailing …`);
     lines.push(`Output:\n${printable(result.stdout) || '(empty)'}`);
     // valueMap diagnostics — this is the intended debugging surface for
     // "why didn't my tier match", since config parsing never warns to
@@ -290,7 +298,7 @@ async function cmdTest(name: string, id: string | undefined): Promise<Result> {
         // directly would report "not numeric" for output the renderer's tier
         // DOES match (e.g. colorized by the command itself, or with a
         // trailing newline).
-        const sanitized = stripUntrustedText(toSingleLine(result.stdout));
+        const sanitized = stripUntrustedText(toSingleLine(result.stdout) + (result.truncated ? '…' : ''));
         const parsedValue = parseWidgetValue(sanitized);
         if (parsedValue === null) {
           lines.push(`Parsed value: not numeric (valueMap will not apply — static label/color used instead)`);

@@ -97,7 +97,10 @@ describe('lumira widget enable', () => {
 
     await runWidgetCommand(argv('enable'));
 
-    expect(renameSync).toHaveBeenCalledWith(`${CONFIG_PATH}.tmp`, CONFIG_PATH);
+    const [from, to] = renameSync.mock.calls[0] as [string, string];
+    expect(to).toBe(CONFIG_PATH);
+    expect(from).toMatch(/config\.json\.[0-9a-f]+\.tmp$/);
+    expect(vi.mocked(fsMod.writeFileSync).mock.calls[0][2]).toMatchObject({ flag: 'wx', mode: 0o600 });
     expect(JSON.parse(written[CONFIG_PATH]).customWidgets.enabled).toBe(true);
   });
 
@@ -374,6 +377,18 @@ describe('lumira widget test', () => {
     const envelope = JSON.parse(call.stdin ?? 'null') as Record<string, unknown>;
     expect(envelope['lumira']).toMatchObject({ version: 1 });
     expect(Object.keys(envelope).sort()).toEqual(['context_window', 'cost', 'cwd', 'git', 'lumira', 'model']);
+  });
+
+  it('does not match a valueMap tier against a number cut at maxBytes', async () => {
+    makeFs({ [CONFIG_PATH]: JSON.stringify({
+      customCommands: { enabled: true, commands: [{ id: 'w', command: ['x'], line: 1, refreshMs: 5000, valueMap: [{ lt: 50, icon: 'G' }, { icon: 'R' }] }] },
+    }) });
+    vi.mocked(fsMod.statSync).mockReturnValue({ mode: 0o100600 } as fsMod.Stats);
+    vi.mocked(execBg).mockResolvedValueOnce({ kind: 'ok', stdout: '8', truncated: true, exitCode: 0, durationMs: 1 });
+
+    const result = await runWidgetCommand(argv('test', 'w'));
+
+    expect(result.output).toMatch(/not numeric/);
   });
 
   it('tells the user when the output was cut at maxBytes', async () => {
