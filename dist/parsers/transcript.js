@@ -80,6 +80,13 @@ export function _truncationWarned() {
 export function _resetTruncationWarned() {
     truncationWarned = false;
 }
+function todoId(v) {
+    if (typeof v === 'string')
+        return v;
+    if (typeof v === 'number' && Number.isFinite(v))
+        return String(v);
+    return '';
+}
 export function normalizeTodoStatus(status) {
     if (!status)
         return 'pending';
@@ -193,7 +200,7 @@ function applyLine(state, line) {
                     state.todos = block.input.todos
                         .filter((t) => t.content === undefined || typeof t.content === 'string')
                         .map((t) => {
-                        const id = t.id || t.content || '';
+                        const id = todoId(t.id) || t.content || '';
                         const existing = existingById.get(id);
                         if (existing) {
                             const contentSame = (t.content || '') === (existing.content || '');
@@ -202,18 +209,18 @@ function applyLine(state, line) {
                                 return existing;
                             // Content or status changed — rebuild, preserving whichever field didn't change.
                             return {
-                                id: t.id || existing.id || '',
+                                id: todoId(t.id) || existing.id || '',
                                 content: sanitizeTermString(t.content || existing.content || ''),
                                 status: t.status ? normalizeTodoStatus(t.status) : existing.status,
                             };
                         }
-                        return { id: t.id || '', content: sanitizeTermString(t.content || ''), status: normalizeTodoStatus(t.status) };
+                        return { id: todoId(t.id), content: sanitizeTermString(t.content || ''), status: normalizeTodoStatus(t.status) };
                     });
                 }
                 if (block.name === 'TaskCreate') {
                     const inp = block.input || {};
                     const todoContent = (typeof inp.subject === 'string' ? inp.subject : '') || (typeof inp.description === 'string' ? inp.description : '') || 'Untitled task';
-                    state.todos.push({ id: inp.taskId || block.id, content: sanitizeTermString(todoContent), status: normalizeTodoStatus(inp.status) });
+                    state.todos.push({ id: todoId(inp.taskId) || todoId(block.id), content: sanitizeTermString(todoContent), status: normalizeTodoStatus(inp.status) });
                     if (inp.taskId || block.id)
                         taskIdToIndex.set(String(inp.taskId || block.id), state.todos.length - 1);
                 }

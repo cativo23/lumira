@@ -239,7 +239,7 @@ function prune(cacheDir) {
 }
 export function saveCheckpoint(cacheDir, resolvedTranscript, serialized) {
     // A checkpoint over the load cap would be rewritten every tick and never read.
-    if (serialized.length > MAX_CHECKPOINT_BYTES)
+    if (Buffer.byteLength(serialized) > MAX_CHECKPOINT_BYTES)
         return;
     let tmp = null;
     try {

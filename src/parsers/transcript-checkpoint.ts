@@ -257,7 +257,7 @@ function prune(cacheDir: string): void {
 
 export function saveCheckpoint(cacheDir: string, resolvedTranscript: string, serialized: string): void {
   // A checkpoint over the load cap would be rewritten every tick and never read.
-  if (serialized.length > MAX_CHECKPOINT_BYTES) return;
+  if (Buffer.byteLength(serialized) > MAX_CHECKPOINT_BYTES) return;
   let tmp: string | null = null;
   try {
     mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
