@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { safeExec } from '../../src/utils/exec.js';
 
 describe('safeExec', () => {
@@ -23,7 +25,8 @@ describe('safeExec', () => {
     expect(result).toBe('');
   });
   it('passes cwd option', async () => {
-    const result = await safeExec('pwd', [], { cwd: '/tmp' });
-    expect(result).toBe('/tmp');
+    const dir = realpathSync(tmpdir());
+    const result = await safeExec('pwd', [], { cwd: dir });
+    expect(realpathSync(result as string)).toBe(dir);
   });
 });
