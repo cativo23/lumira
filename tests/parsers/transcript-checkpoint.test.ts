@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseTranscript, _clearTranscriptCache, MAX_LINES } from '../../src/parsers/transcript.js';
-import { loadCheckpoint, saveCheckpoint } from '../../src/parsers/transcript-checkpoint.js';
+import { loadCheckpoint, saveCheckpoint, MAX_CHECKPOINT_TODOS } from '../../src/parsers/transcript-checkpoint.js';
 
 const ROOT = join(tmpdir(), `lumira-checkpoint-${process.pid}`);
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
@@ -279,6 +279,73 @@ describe('transcript checkpoint resume', () => {
       mutate(doc);
       writeFileSync(p, JSON.stringify(doc));
       expect(loadCheckpoint(cacheDir, resolve(file))).toBeNull();
+    });
+  });
+
+  describe('a transcript with more tasks than the checkpoint keeps', () => {
+    const OVER = 300;
+    const create = (i: number) => JSON.stringify({ timestamp: '2026-05-01T10:00:00Z', message: { content: [{ type: 'tool_use', id: `c${i}`, name: 'TaskCreate', input: { taskId: `t${i}`, subject: `task ${i}` } }] } }) + '\n';
+    const complete = (taskId: string) => JSON.stringify({ timestamp: '2026-05-01T10:01:00Z', message: { content: [{ type: 'tool_use', id: `u-${taskId}`, name: 'TaskUpdate', input: { taskId, status: 'completed' } }] } }) + '\n';
+    const total = MAX_CHECKPOINT_TODOS + OVER;
+    const body = (): string => Array.from({ length: total }, (_, i) => create(i)).join('');
+
+    it('keeps the checkpoint (and resume) instead of dropping it, within the cap', async () => {
+      writeFileSync(file, body());
+      await warm(file);
+      expect(checkpointFiles()).toHaveLength(1);
+      const doc = JSON.parse(readFileSync(join(cacheDir, checkpointFiles()[0]), 'utf8'));
+      expect(doc.todos).toHaveLength(MAX_CHECKPOINT_TODOS);
+      expect(doc.taskIds.length).toBeLessThanOrEqual(MAX_CHECKPOINT_TODOS);
+    });
+
+    it('re-points every kept task id at the todo it named', async () => {
+      writeFileSync(file, body());
+      await warm(file);
+      const doc = JSON.parse(readFileSync(join(cacheDir, checkpointFiles()[0]), 'utf8'));
+      expect(doc.taskIds.length).toBeGreaterThan(0);
+      for (const [id, idx] of doc.taskIds as Array<[string, number]>) {
+        expect(doc.todos[idx].content).toBe(`task ${id.slice(1)}`);
+      }
+    });
+
+    it('completes the right task after resuming, and ignores an id that was dropped', async () => {
+      writeFileSync(file, body());
+      await warm(file);
+      const keep = total - 5;
+      appendFileSync(file, complete(`t${keep}`) + complete('t0'));
+      const resumed = await warm(file);
+      const done = resumed.todos.filter(t => t.status === 'completed');
+      expect(done.map(t => t.content)).toEqual([`task ${keep}`]);
+    });
+
+    describe('the debug log', () => {
+      const prev = process.env['LUMIRA_DEBUG'];
+      let written: string[];
+      beforeEach(() => {
+        process.env['LUMIRA_DEBUG'] = '1';
+        vi.resetModules();
+        written = [];
+        vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+        if (prev === undefined) delete process.env['LUMIRA_DEBUG'];
+        else process.env['LUMIRA_DEBUG'] = prev;
+      });
+
+      it('says when todos were trimmed to fit', async () => {
+        const fresh = await import('../../src/parsers/transcript.js');
+        writeFileSync(file, body());
+        await fresh.parseTranscript(file, { diskCacheDir: cacheDir });
+        expect(written.join('')).toMatch(/trimmed .*todos/);
+      });
+
+      it('says when saveCheckpoint skips a checkpoint for being too large', async () => {
+        const fresh = await import('../../src/parsers/transcript-checkpoint.js');
+        fresh.saveCheckpoint(cacheDir, resolve(file), 'x'.repeat(8 * 1024 * 1024 + 1));
+        expect(written.join('')).toMatch(/too large/);
+        expect(checkpointFiles()).toEqual([]);
+      });
     });
   });
 

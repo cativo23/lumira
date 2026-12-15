@@ -2,8 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { sanitizeTermString } from '../normalize.js';
+import { debug } from '../utils/debug.js';
 // Bump whenever the parsing rules or the persisted shape change: an old
 // checkpoint would otherwise resume under rules it was not produced with.
+const log = debug('checkpoint');
 export const CHECKPOINT_SCHEMA = 1;
 const HEAD_BYTES = 4096;
 const TAIL_BYTES = 256;
@@ -15,6 +17,10 @@ const STALE_TMP_MS = 3600 * 1000;
 // be able to complete) instead of every tool call of a very long session.
 const KEEP_TOOLS = 200;
 const KEEP_AGENTS = 50;
+// Past MAX_CHECKPOINT_BYTES the checkpoint is skipped and every refresh
+// re-parses the transcript, so a runaway task list is trimmed instead: the
+// oldest todos go first and the totals of an absurd session read low.
+export const MAX_CHECKPOINT_TODOS = 20_000;
 export function newParseState() {
     return {
         offset: 0,
@@ -70,6 +76,14 @@ export function fingerprint(fd, offset) {
 }
 export function serializeCheckpoint(cp) {
     const s = cp.state;
+    const dropped = Math.max(0, s.todos.length - MAX_CHECKPOINT_TODOS);
+    if (dropped > 0)
+        log(`warn — trimmed ${dropped} oldest todos from the checkpoint (${s.todos.length} > ${MAX_CHECKPOINT_TODOS})`);
+    const taskIds = [];
+    for (const [id, index] of s.taskIdToIndex) {
+        if (index >= dropped)
+            taskIds.push([id, index - dropped]);
+    }
     return JSON.stringify({
         schema: CHECKPOINT_SCHEMA,
         ino: cp.ino,
@@ -82,8 +96,8 @@ export function serializeCheckpoint(cp) {
         thinkingEffort: s.thinkingEffort,
         tools: boundedTail([...s.toolMap.values()], KEEP_TOOLS).map(toSerializedTimed),
         agents: boundedTail([...s.agentMap.values()], KEEP_AGENTS).map(toSerializedTimed),
-        todos: s.todos,
-        taskIds: [...s.taskIdToIndex.entries()],
+        todos: dropped > 0 ? s.todos.slice(dropped) : s.todos,
+        taskIds,
         subagents: cp.subagents
             ? { dir: cp.subagents.dir, agents: cp.subagents.agents.map(toSerializedTimed) }
             : null,
@@ -239,8 +253,11 @@ function prune(cacheDir) {
 }
 export function saveCheckpoint(cacheDir, resolvedTranscript, serialized) {
     // A checkpoint over the load cap would be rewritten every tick and never read.
-    if (Buffer.byteLength(serialized) > MAX_CHECKPOINT_BYTES)
+    const bytes = Buffer.byteLength(serialized);
+    if (bytes > MAX_CHECKPOINT_BYTES) {
+        log(`warn — checkpoint too large to save (${bytes} > ${MAX_CHECKPOINT_BYTES} bytes), every refresh will re-parse the transcript`);
         return;
+    }
     let tmp = null;
     try {
         mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
