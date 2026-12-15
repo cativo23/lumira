@@ -84,10 +84,13 @@ function writeConfigRaw(value) {
         renameSync(tmp, target);
     }
     catch (e) {
-        try {
-            unlinkSync(tmp);
+        // EEXIST means the name belongs to someone else: never remove it.
+        if (e.code !== 'EEXIST') {
+            try {
+                unlinkSync(tmp);
+            }
+            catch { /* never created */ }
         }
-        catch { /* never created */ }
         throw e;
     }
 }
