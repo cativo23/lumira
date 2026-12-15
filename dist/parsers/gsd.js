@@ -11,8 +11,9 @@ const STATE_WALK_MAX = 10;
  * Parse .planning/STATE.md: YAML frontmatter + `Phase: N of M (name)` line.
  * Mirrors the format produced by the GSD CLI (get-shit-done >= 1.x).
  */
-export function parseStateMd(content) {
+export function parseStateMd(raw) {
     const state = {};
+    const content = raw.replace(/\r\n?/g, '\n');
     const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
     if (fmMatch) {
         const fmText = fmMatch[1];

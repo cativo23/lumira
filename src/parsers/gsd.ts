@@ -35,8 +35,9 @@ interface GsdState {
  * Parse .planning/STATE.md: YAML frontmatter + `Phase: N of M (name)` line.
  * Mirrors the format produced by the GSD CLI (get-shit-done >= 1.x).
  */
-export function parseStateMd(content: string): GsdState {
+export function parseStateMd(raw: string): GsdState {
   const state: GsdState = {};
+  const content = raw.replace(/\r\n?/g, '\n');
 
   const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
   if (fmMatch) {

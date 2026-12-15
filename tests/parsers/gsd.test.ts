@@ -9,6 +9,26 @@ import { getGsdInfo, parseStateMd } from '../../src/parsers/gsd.js';
 // GSD is the source of truth; re-sync these tests when GSD's format changes.
 
 describe('parseStateMd', () => {
+  it('parses a CRLF STATE.md exactly like its LF twin', () => {
+    const lf = `---
+milestone: v2.0
+status: executing
+next_phases: [a, b]
+progress:
+  completed_phases: 2
+  total_phases: 5
+  percent: 40
+---
+
+Phase: 3 of 5 (auth)
+Plan: 1 of 2
+Resume file: .planning/x.md
+`;
+    const crlf = lf.replace(/\n/g, '\r\n');
+    expect(parseStateMd(crlf)).toEqual(parseStateMd(lf));
+    expect(parseStateMd(crlf).status).toBe('executing');
+  });
+
   // ── frontmatter + phase + status ──────────────────────────────────────────
   it('parses YAML frontmatter (milestone, status, name)', () => {
     const content = `---
