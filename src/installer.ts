@@ -1,4 +1,4 @@
-import { existsSync, statSync, copyFileSync, fchmodSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, copyFileSync, fchmodSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -604,6 +604,18 @@ export function uninstall(opts: InstallerOptions = {}): string {
   } else {
     lines.push(ok('lumira is not configured in settings.json — nothing to change'));
   }
+
+  // Older backups rotated by install are never restored or deleted here, and
+  // each is a full copy of a past settings.json (env tokens included): name them.
+  try {
+    const prefix = `${basename(backupPath)}.`;
+    const rotated = readdirSync(dirname(backupPath))
+      .filter(f => f.startsWith(prefix) && /^\d+$/.test(f.slice(prefix.length)))
+      .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+    if (rotated.length > 0) {
+      lines.push(warn(`Older backups were kept: ${rotated.join(', ')} (in ${dirname(backupPath)}) — delete them if you no longer need them`));
+    }
+  } catch { /* unreadable directory: nothing to list */ }
 
   // Remove skill from both destinations (best effort)
   for (const root of [join(home, '.claude'), join(home, '.qwen')]) {

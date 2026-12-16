@@ -770,6 +770,31 @@ describe('uninstall', () => {
   });
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
+  it('lists older rotated backups it leaves behind', () => {
+    writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'lumira', padding: 0 } }));
+    writeFileSync(backupPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-b', padding: 0 } }));
+    writeFileSync(`${backupPath}.1`, '{}');
+    writeFileSync(`${backupPath}.2`, '{}');
+    const output = uninstall({ settingsPath, homeOverride: dir });
+    expect(output).toContain('settings.json.lumira.bak.1');
+    expect(output).toContain('settings.json.lumira.bak.2');
+    expect(existsSync(`${backupPath}.1`)).toBe(true);
+    expect(existsSync(`${backupPath}.2`)).toBe(true);
+  });
+
+  it('says nothing about backups when there are no rotated ones', () => {
+    writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'lumira', padding: 0 } }));
+    writeFileSync(backupPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-b', padding: 0 } }));
+    expect(uninstall({ settingsPath, homeOverride: dir })).not.toContain('.bak.');
+  });
+
+  it('ignores files that only look like rotated backups', () => {
+    writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'lumira', padding: 0 } }));
+    writeFileSync(`${backupPath}.old`, '{}');
+    writeFileSync(`${backupPath}.1x`, '{}');
+    expect(uninstall({ settingsPath, homeOverride: dir })).not.toContain('.bak.');
+  });
+
   it('restores from backup when backup exists', () => {
     const backup = { statusLine: { type: 'command', command: 'old-tool', padding: 0 }, hooks: {} };
     const current = { statusLine: { type: 'command', command: 'npx lumira@latest', padding: 0 }, hooks: {} };
