@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, symlinkSync, lstatSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, symlinkSync, lstatSync, chmodSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PassThrough, Readable, Writable } from 'node:stream';
@@ -203,6 +203,25 @@ describe('install', () => {
       expect(JSON.parse(readFileSync(backupPath, 'utf8')).statusLine.command).toBe('other-tool');
       expect(readCmd()).toBe('npx lumira');
       expect(output).toContain('Backed up');
+    });
+
+    it('keeps the permissions of an existing settings.json', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ hooks: {} }));
+      chmodSync(settingsPath, 0o644);
+      await install(baseOpts());
+      expect(statSync(settingsPath).mode & 0o777).toBe(0o644);
+    });
+
+    it('keeps a stricter mode on an existing settings.json', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ hooks: {} }));
+      chmodSync(settingsPath, 0o640);
+      await install(baseOpts());
+      expect(statSync(settingsPath).mode & 0o777).toBe(0o640);
+    });
+
+    it('creates a new settings.json private to the user', async () => {
+      await install(baseOpts());
+      expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
     });
 
     it('aborts and keeps the foreign statusLine when replacement is declined', async () => {

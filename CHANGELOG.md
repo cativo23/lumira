@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An explicit `layout` in `config.json` is no longer overwritten by `preset`.** The preset ran after the layout was read and replaced it, so `{"preset": "minimal", "layout": "multiline"}` rendered single-line. The preset now only supplies the default layout.
 - **A preset flag (`--minimal`, `--balanced`, `--full`, `--preset=`) now replaces the preset it overrides.** Applying one over another left the first one's toggles behind, so `--full` on a minimal config still hid most widgets. The flag starts from the default toggles, which also means it overrides toggles set in `config.json`; the context thresholds are kept.
 - **`lumira stats` no longer shows another session by accident.** The `[path]` in the help text was ignored, and `--session-id` with no value was dropped, so both silently printed the newest session and exited 0. A path now selects that transcript, and a bare `--session-id` or a second path is an error.
+- **`lumira install` keeps the permissions of `settings.json`.** The atomic write always produced a 0600 file, so a 0644 settings file was silently tightened on every install and uninstall. An existing file keeps its mode; a new one is still created private.
 
 ## [1.25.0] - 2026-12-15
 

@@ -1,4 +1,4 @@
-import { existsSync, statSync, copyFileSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
+import { existsSync, statSync, copyFileSync, fchmodSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -55,13 +55,18 @@ function refreshIntervalChanged(current: unknown, desired: number | undefined): 
   return currentValue !== desired;
 }
 
-/** Atomically write settings.json: temp file + fsync + rename, mode 0600. */
+/** Atomically write settings.json: temp file + fsync + rename. Mode 0600 for a new file, the existing mode otherwise. */
 function writeSettingsAtomic(settings: Record<string, unknown>, settingsPath: string): void {
   const target = writeTarget(settingsPath);
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.${Date.now()}.lumira.tmp`;
+  // A new file is private to the user; an existing one keeps its permissions
+  // (settings.json is commonly 0644, and the rename would otherwise tighten it).
+  let mode = 0o600;
+  try { mode = statSync(target).mode & 0o777; } catch { /* new file */ }
   try {
-    const fd = openSync(tmp, 'wx', 0o600);
+    const fd = openSync(tmp, 'wx', mode);
+    fchmodSync(fd, mode);
     writeSync(fd, JSON.stringify(settings, null, 2) + '\n');
     fsyncSync(fd);
     closeSync(fd);
