@@ -53,13 +53,17 @@ function writeSettingsAtomic(settings, settingsPath) {
     // A new file is private to the user; an existing one keeps its permissions
     // (settings.json is commonly 0644, and the rename would otherwise tighten it).
     let mode = 0o600;
+    // statusLine.command is executed, so group/other write bits are never kept.
     try {
-        mode = statSync(target).mode & 0o777;
+        mode = statSync(target).mode & 0o755;
     }
     catch { /* new file */ }
     try {
         const fd = openSync(tmp, 'wx', mode);
-        fchmodSync(fd, mode);
+        try {
+            fchmodSync(fd, mode);
+        }
+        catch { /* umask-proofing only; some filesystems reject chmod */ }
         writeSync(fd, JSON.stringify(settings, null, 2) + '\n');
         fsyncSync(fd);
         closeSync(fd);

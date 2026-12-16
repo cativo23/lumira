@@ -272,6 +272,14 @@ describe('install', () => {
       expect(statSync(settingsPath).mode & 0o777).toBe(0o640);
     });
 
+    it.each([[0o666, 0o644], [0o664, 0o644], [0o677, 0o655]])(
+      'never leaves settings.json writable by group or others (mode %i becomes %i)', async (before, expected) => {
+        writeFileSync(settingsPath, JSON.stringify({ hooks: {} }));
+        chmodSync(settingsPath, before);
+        await install(baseOpts());
+        expect(statSync(settingsPath).mode & 0o777).toBe(expected);
+      });
+
     it('creates a new settings.json private to the user', async () => {
       await install(baseOpts());
       expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
