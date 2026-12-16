@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, symlinkSync, lstatSync, chmodSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, symlinkSync, lstatSync, chmodSync, statSync } from 'node:fs';
+import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PassThrough, Readable, Writable } from 'node:stream';
-import { install, uninstall, commandSpeed, promptYN } from '../src/installer.js';
+import { install, uninstall, commandSpeed, promptYN, defaultHasGlobalBin, hasPersistentLumiraPath } from '../src/installer.js';
 import { createMockStdin, createMockStdout } from './tui/_mock-stdin.js';
 
 describe('commandSpeed', () => {
@@ -21,6 +21,59 @@ describe('commandSpeed', () => {
   ])('ranks %j as speed %i', (cmd, rank) => {
     expect(commandSpeed(cmd as string)).toBe(rank);
   });
+});
+
+describe('hasPersistentLumiraPath', () => {
+  it('rejects an empty result', () => { expect(hasPersistentLumiraPath('')).toBe(false); });
+  it('accepts a global bin', () => { expect(hasPersistentLumiraPath('/usr/local/bin/lumira\n')).toBe(true); });
+  it('rejects the bin npx puts on PATH for the run', () => {
+    expect(hasPersistentLumiraPath('/home/u/.npm/_npx/5b8b495c0830d316/node_modules/.bin/lumira\n')).toBe(false);
+  });
+  it('accepts a global bin listed after the npx one', () => {
+    expect(hasPersistentLumiraPath('/home/u/.npm/_npx/5b8b/node_modules/.bin/lumira\n/usr/local/bin/lumira\n')).toBe(true);
+  });
+  it('rejects the npx bin on Windows', () => {
+    expect(hasPersistentLumiraPath('C:\\Users\\u\\AppData\\Local\\npm-cache\\_npx\\5b8b\\node_modules\\.bin\\lumira.cmd\r\n')).toBe(false);
+  });
+  it('accepts a global bin on Windows', () => {
+    expect(hasPersistentLumiraPath('C:\\Users\\u\\AppData\\Roaming\\npm\\lumira.cmd\r\n')).toBe(true);
+  });
+  it('does not mistake a directory that merely contains _npx in its name', () => {
+    expect(hasPersistentLumiraPath('/opt/my_npx_tools/bin/lumira\n')).toBe(true);
+  });
+});
+
+describe('defaultHasGlobalBin', () => {
+  let dir: string;
+  let savedPath: string | undefined;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'lumira-path-')); savedPath = process.env['PATH']; });
+  afterEach(() => { process.env['PATH'] = savedPath; rmSync(dir, { recursive: true, force: true }); });
+
+  const binDir = (...parts: string[]) => {
+    const d = join(dir, ...parts);
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, 'lumira'), '#!/bin/sh\n');
+    chmodSync(join(d, 'lumira'), 0o755);
+    return d;
+  };
+  const systemPath = ['/usr/bin', '/bin'].filter(p => existsSync(p)).join(delimiter);
+
+  it.skipIf(process.platform === 'win32' || !existsSync('/usr/bin/which') && !existsSync('/bin/which'))(
+    'is false when lumira only resolves inside the npx cache',
+    () => {
+      const npx = binDir('_npx', 'abc123', 'node_modules', '.bin');
+      process.env['PATH'] = [npx, systemPath].join(delimiter);
+      expect(defaultHasGlobalBin()).toBe(false);
+    });
+
+  it.skipIf(process.platform === 'win32' || !existsSync('/usr/bin/which') && !existsSync('/bin/which'))(
+    'is true when a real global bin exists next to the npx one',
+    () => {
+      const npx = binDir('_npx', 'abc123', 'node_modules', '.bin');
+      const global = binDir('global', 'bin');
+      process.env['PATH'] = [npx, global, systemPath].join(delimiter);
+      expect(defaultHasGlobalBin()).toBe(true);
+    });
 });
 
 describe('promptYN', () => {
@@ -203,6 +256,92 @@ describe('install', () => {
       expect(JSON.parse(readFileSync(backupPath, 'utf8')).statusLine.command).toBe('other-tool');
       expect(readCmd()).toBe('npx lumira');
       expect(output).toContain('Backed up');
+    });
+
+    it('keeps the permissions of an existing settings.json', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ hooks: {} }));
+      chmodSync(settingsPath, 0o644);
+      await install(baseOpts());
+      expect(statSync(settingsPath).mode & 0o777).toBe(0o644);
+    });
+
+    it('keeps a stricter mode on an existing settings.json', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ hooks: {} }));
+      chmodSync(settingsPath, 0o640);
+      await install(baseOpts());
+      expect(statSync(settingsPath).mode & 0o777).toBe(0o640);
+    });
+
+    it.each([[0o666, 0o644], [0o664, 0o644], [0o677, 0o655]])(
+      'never leaves settings.json writable by group or others (mode %i becomes %i)', async (before, expected) => {
+        writeFileSync(settingsPath, JSON.stringify({ hooks: {} }));
+        chmodSync(settingsPath, before);
+        await install(baseOpts());
+        expect(statSync(settingsPath).mode & 0o777).toBe(expected);
+      });
+
+    describe('an explicit layout that overrides the chosen preset', () => {
+      const withConfig = (cfg: unknown) => writeFileSync(configPath, JSON.stringify(cfg));
+
+      it('is called out in the install output', async () => {
+        withConfig({ preset: 'minimal', layout: 'multiline' });
+        const output = await install(baseOpts());
+        expect(output).toContain('layout');
+        expect(output).toContain('multiline');
+        expect(output).toContain('singleline');
+      });
+      it('is left in config.json untouched', async () => {
+        withConfig({ preset: 'minimal', layout: 'multiline' });
+        await install(baseOpts());
+        expect(JSON.parse(readFileSync(configPath, 'utf8')).layout).toBe('multiline');
+      });
+      it('is not mentioned when it matches the preset', async () => {
+        withConfig({ preset: 'minimal', layout: 'singleline' });
+        expect(await install(baseOpts())).not.toContain('overrides');
+      });
+      it('is not mentioned when there is no explicit layout', async () => {
+        withConfig({ preset: 'minimal' });
+        expect(await install(baseOpts())).not.toContain('overrides');
+      });
+    });
+
+    it('creates a new settings.json private to the user', async () => {
+      await install(baseOpts());
+      expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
+    });
+
+    it('keeps the previous backup instead of overwriting it', async () => {
+      writeFileSync(backupPath, '{"statusLine":{"command":"first-tool"}}');
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'second-tool', padding: 0 } }));
+      const output = await install(baseOpts());
+      expect(JSON.parse(readFileSync(backupPath, 'utf8')).statusLine.command).toBe('second-tool');
+      expect(readFileSync(`${backupPath}.1`, 'utf8')).toBe('{"statusLine":{"command":"first-tool"}}');
+      expect(output).toContain('settings.json.lumira.bak.1');
+    });
+
+    it('numbers each further rotated backup instead of reusing a name', async () => {
+      writeFileSync(backupPath, 'first');
+      writeFileSync(`${backupPath}.1`, 'older');
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'third-tool', padding: 0 } }));
+      await install(baseOpts());
+      expect(JSON.parse(readFileSync(backupPath, 'utf8')).statusLine.command).toBe('third-tool');
+      expect(readFileSync(`${backupPath}.1`, 'utf8')).toBe('older');
+      expect(readFileSync(`${backupPath}.2`, 'utf8')).toBe('first');
+    });
+
+    it('uninstall restores the statusline the latest install replaced, not an older one', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-a', padding: 0 } }));
+      await install(baseOpts());
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-b', padding: 0 } }));
+      await install(baseOpts());
+      uninstall({ settingsPath, homeOverride: dir });
+      expect(JSON.parse(readFileSync(settingsPath, 'utf8')).statusLine.command).toBe('tool-b');
+    });
+
+    it('says nothing about a rotated backup when there was none to rotate', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-a', padding: 0 } }));
+      const output = await install(baseOpts());
+      expect(output).not.toContain('.bak.');
     });
 
     it('aborts and keeps the foreign statusLine when replacement is declined', async () => {
@@ -630,6 +769,31 @@ describe('uninstall', () => {
     backupPath = join(dir, 'settings.json.lumira.bak');
   });
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it('lists older rotated backups it leaves behind', () => {
+    writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'lumira', padding: 0 } }));
+    writeFileSync(backupPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-b', padding: 0 } }));
+    writeFileSync(`${backupPath}.1`, '{}');
+    writeFileSync(`${backupPath}.2`, '{}');
+    const output = uninstall({ settingsPath, homeOverride: dir });
+    expect(output).toContain('settings.json.lumira.bak.1');
+    expect(output).toContain('settings.json.lumira.bak.2');
+    expect(existsSync(`${backupPath}.1`)).toBe(true);
+    expect(existsSync(`${backupPath}.2`)).toBe(true);
+  });
+
+  it('says nothing about backups when there are no rotated ones', () => {
+    writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'lumira', padding: 0 } }));
+    writeFileSync(backupPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-b', padding: 0 } }));
+    expect(uninstall({ settingsPath, homeOverride: dir })).not.toContain('.bak.');
+  });
+
+  it('ignores files that only look like rotated backups', () => {
+    writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'lumira', padding: 0 } }));
+    writeFileSync(`${backupPath}.old`, '{}');
+    writeFileSync(`${backupPath}.1x`, '{}');
+    expect(uninstall({ settingsPath, homeOverride: dir })).not.toContain('.bak.');
+  });
 
   it('restores from backup when backup exists', () => {
     const backup = { statusLine: { type: 'command', command: 'old-tool', padding: 0 }, hooks: {} };

@@ -357,7 +357,8 @@ function mergeConfig(rawIn: Record<string, unknown>): HudConfig {
     }
     raw = { ...raw, preset: 'minimal' };
   }
-  const layout = (['multiline', 'singleline', 'auto'] as const).includes(raw.layout as never) ? raw.layout as HudConfig['layout'] : DEFAULT_CONFIG.layout;
+  const explicitLayout = (['multiline', 'singleline', 'auto'] as const).includes(raw.layout as never) ? raw.layout as HudConfig['layout'] : undefined;
+  const layout = explicitLayout ?? DEFAULT_CONFIG.layout;
   const line1Align = (['justified', 'packed'] as const).includes(raw.line1Align as never) ? raw.line1Align as HudConfig['line1Align'] : DEFAULT_CONFIG.line1Align;
   const colors: ColorConfig = { ...DEFAULT_CONFIG.colors };
   if (raw.colors && typeof raw.colors === 'object') {
@@ -373,9 +374,13 @@ function mergeConfig(rawIn: Record<string, unknown>): HudConfig {
     customCommands: parseCustomCommands(raw[resolveWidgetsKey(raw)]),
   };
 
-  // Apply preset FIRST (sets layout + display defaults)
+  // Apply preset FIRST (sets display defaults and a default layout)
   const validPresets = ['full', 'balanced', 'minimal'] as const;
-  if (validPresets.includes(raw.preset as never)) applyPreset(result, raw.preset as NonNullable<HudConfig['preset']>);
+  if (validPresets.includes(raw.preset as never)) {
+    applyPreset(result, raw.preset as NonNullable<HudConfig['preset']>);
+    // An explicit layout is the user's call: the preset only supplies a default.
+    if (explicitLayout) result.layout = explicitLayout;
+  }
 
   // Then overlay user's explicit display toggles (user wins over preset)
   if (raw.display && typeof raw.display === 'object') {
@@ -491,6 +496,11 @@ const PRESET_DEFS: Record<NonNullable<HudConfig['preset']>, PresetDef> = {
     },
   },
 };
+
+/** The layout a preset picks when `layout` is not set explicitly. */
+export function presetLayout(preset: NonNullable<HudConfig['preset']>): HudConfig['layout'] {
+  return PRESET_DEFS[preset].layout;
+}
 
 export function applyPreset(r: HudConfig, preset: NonNullable<HudConfig['preset']>): void {
   const def = PRESET_DEFS[preset];

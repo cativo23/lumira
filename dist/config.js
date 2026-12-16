@@ -328,7 +328,8 @@ function mergeConfig(rawIn) {
         }
         raw = { ...raw, preset: 'minimal' };
     }
-    const layout = ['multiline', 'singleline', 'auto'].includes(raw.layout) ? raw.layout : DEFAULT_CONFIG.layout;
+    const explicitLayout = ['multiline', 'singleline', 'auto'].includes(raw.layout) ? raw.layout : undefined;
+    const layout = explicitLayout ?? DEFAULT_CONFIG.layout;
     const line1Align = ['justified', 'packed'].includes(raw.line1Align) ? raw.line1Align : DEFAULT_CONFIG.line1Align;
     const colors = { ...DEFAULT_CONFIG.colors };
     if (raw.colors && typeof raw.colors === 'object') {
@@ -344,10 +345,14 @@ function mergeConfig(rawIn) {
         colors,
         customCommands: parseCustomCommands(raw[resolveWidgetsKey(raw)]),
     };
-    // Apply preset FIRST (sets layout + display defaults)
+    // Apply preset FIRST (sets display defaults and a default layout)
     const validPresets = ['full', 'balanced', 'minimal'];
-    if (validPresets.includes(raw.preset))
+    if (validPresets.includes(raw.preset)) {
         applyPreset(result, raw.preset);
+        // An explicit layout is the user's call: the preset only supplies a default.
+        if (explicitLayout)
+            result.layout = explicitLayout;
+    }
     // Then overlay user's explicit display toggles (user wins over preset)
     if (raw.display && typeof raw.display === 'object') {
         const rawDisplay = raw.display;
@@ -454,6 +459,10 @@ const PRESET_DEFS = {
         },
     },
 };
+/** The layout a preset picks when `layout` is not set explicitly. */
+export function presetLayout(preset) {
+    return PRESET_DEFS[preset].layout;
+}
 export function applyPreset(r, preset) {
     const def = PRESET_DEFS[preset];
     r.preset = preset;

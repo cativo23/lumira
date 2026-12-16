@@ -1,12 +1,12 @@
-import { existsSync, statSync, copyFileSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { existsSync, readdirSync, statSync, copyFileSync, fchmodSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
+import { join, dirname, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { sanitizeTermString } from './normalize.js';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { runWizard } from './installer-wizard.js';
-import { saveConfig, loadConfig, type WizardResult } from './config.js';
+import { saveConfig, loadConfig, presetLayout, type WizardResult } from './config.js';
 import { getBanner, getSubtitle } from './tui/banner.js';
 import { assertWritable, readJsonObject, writeTarget } from './utils/json-file.js';
 import {
@@ -55,13 +55,19 @@ function refreshIntervalChanged(current: unknown, desired: number | undefined): 
   return currentValue !== desired;
 }
 
-/** Atomically write settings.json: temp file + fsync + rename, mode 0600. */
+/** Atomically write settings.json: temp file + fsync + rename. Mode 0600 for a new file, the existing mode otherwise. */
 function writeSettingsAtomic(settings: Record<string, unknown>, settingsPath: string): void {
   const target = writeTarget(settingsPath);
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.${Date.now()}.lumira.tmp`;
+  // A new file is private to the user; an existing one keeps its permissions
+  // (settings.json is commonly 0644, and the rename would otherwise tighten it).
+  let mode = 0o600;
+  // statusLine.command is executed, so group/other write bits are never kept.
+  try { mode = statSync(target).mode & 0o755; } catch { /* new file */ }
   try {
-    const fd = openSync(tmp, 'wx', 0o600);
+    const fd = openSync(tmp, 'wx', mode);
+    try { fchmodSync(fd, mode); } catch { /* umask-proofing only; some filesystems reject chmod */ }
     writeSync(fd, JSON.stringify(settings, null, 2) + '\n');
     fsyncSync(fd);
     closeSync(fd);
@@ -70,6 +76,22 @@ function writeSettingsAtomic(settings: Record<string, unknown>, settingsPath: st
     try { unlinkSync(tmp); } catch {}
     throw e;
   }
+}
+
+// Back up `source` to `backupPath`. An earlier backup may hold a statusline
+// that exists nowhere else, so it is renamed to `backupPath.1`, `.2`, … rather
+// than overwritten; the newest stays at the plain name, which is the only one
+// uninstall restores from. Returns the rotated file's path, if there was one.
+function backUpSettings(source: string, backupPath: string): string | undefined {
+  let rotated: string | undefined;
+  if (existsSync(backupPath)) {
+    let n = 1;
+    while (existsSync(`${backupPath}.${n}`)) n++;
+    rotated = `${backupPath}.${n}`;
+    renameSync(backupPath, rotated);
+  }
+  copyFileSync(source, backupPath);
+  return rotated;
 }
 
 // Rank a statusLine command by per-render speed (higher = faster).
@@ -114,12 +136,23 @@ export interface InstallerOptions {
   ccVersion?: () => string | undefined;
 }
 
+// Does any path in `which -a` / `where` output point somewhere that outlives
+// the current run? `npx lumira install` puts its own cache's `.bin` on PATH, so
+// `lumira` resolves there even with no global install — writing the bare
+// command then leaves a statusline that stops working once the run ends.
+export function hasPersistentLumiraPath(probeOutput: string): boolean {
+  return probeOutput
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .some(l => l.length > 0 && !/[\\/]_npx[\\/]/.test(l));
+}
+
 // Is `lumira` resolvable as a global bin on PATH?
 export function defaultHasGlobalBin(): boolean {
-  const probe = process.platform === 'win32' ? 'where' : 'which';
+  const [probe, args] = process.platform === 'win32' ? ['where', ['lumira']] : ['which', ['-a', 'lumira']];
   try {
-    execFileSync(probe, ['lumira'], { stdio: 'ignore', timeout: 3000, cwd: homedir() });
-    return true;
+    const out = execFileSync(probe, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, cwd: homedir(), encoding: 'utf8' });
+    return hasPersistentLumiraPath(out);
   } catch {
     return false;
   }
@@ -434,6 +467,13 @@ export async function install(opts: InstallerOptions = {}): Promise<string> {
   const finalize = (): string => {
     saveConfig(wizard, configPath);
     lines.push(ok(`Saved config → ${DIM}${configPath}${RST}`));
+    // An explicit `layout` outranks the preset's, and the wizard preview shows
+    // the preset's — say so instead of leaving the mismatch to be discovered.
+    const savedLayout = readJsonObject(configTarget).layout;
+    const presetPicks = presetLayout(wizard.preset);
+    if ((savedLayout === 'multiline' || savedLayout === 'singleline' || savedLayout === 'auto') && savedLayout !== presetPicks) {
+      lines.push(warn(`config.json sets layout "${savedLayout}", which overrides the ${wizard.preset} preset's "${presetPicks}" — remove the layout key to use the preset's`));
+    }
     emitFooter(lines, opts.homeOverride);
     return lines.join('\n') + '\n';
   };
@@ -501,8 +541,9 @@ export async function install(opts: InstallerOptions = {}): Promise<string> {
   settings.statusLine = makeStatusLine(resolvedCmd, desiredRefreshInterval ?? existingRefreshInterval);
   await handleAgentPanel({ settings, baseCmd: resolvedCmd, confirm, isTTY: !!stdin?.isTTY, lines, ccVersion: getCcVersion });
   if (backUpForeign) {
-    copyFileSync(settingsPath, backupPath);
+    const rotated = backUpSettings(settingsPath, backupPath);
     lines.push(ok(`Backed up existing settings → ${DIM}settings.json.lumira.bak${RST}`));
+    if (rotated) lines.push(`  ${DIM}The previous backup is now ${basename(rotated)}${RST}`);
   }
   writeSettingsAtomic(settings, settingsPath);
   lines.push(ok(existingIsLumira
@@ -563,6 +604,18 @@ export function uninstall(opts: InstallerOptions = {}): string {
   } else {
     lines.push(ok('lumira is not configured in settings.json — nothing to change'));
   }
+
+  // Older backups rotated by install are never restored or deleted here, and
+  // each is a full copy of a past settings.json (env tokens included): name them.
+  try {
+    const prefix = `${basename(backupPath)}.`;
+    const rotated = readdirSync(dirname(backupPath))
+      .filter(f => f.startsWith(prefix) && /^\d+$/.test(f.slice(prefix.length)))
+      .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+    if (rotated.length > 0) {
+      lines.push(warn(`Older backups were kept: ${rotated.join(', ')} (in ${dirname(backupPath)}) — delete them if you no longer need them`));
+    }
+  } catch { /* unreadable directory: nothing to list */ }
 
   // Remove skill from both destinations (best effort)
   for (const root of [join(home, '.claude'), join(home, '.qwen')]) {
