@@ -113,8 +113,24 @@ describe('parseStatsArgs', () => {
   it('reads a positional argument that comes after the flags', () => {
     expect(parseStatsArgs(argv('--json', '/some/where/s.jsonl')).sessionId).toBe('/some/where/s.jsonl');
   });
-  it('lets --session-id win over a positional argument', () => {
-    expect(parseStatsArgs(argv('/a.jsonl', '--session-id', 'abc')).sessionId).toBe('abc');
+  it('reports a positional argument given together with --session-id', () => {
+    const args = parseStatsArgs(argv('/a.jsonl', '--session-id', 'abc'));
+    expect(args.sessionIdFromFlag).toBe(true);
+    expect(args.positionalCount).toBe(1);
+  });
+  it('reads --session-id=<value>', () => {
+    const args = parseStatsArgs(argv('--session-id=abc'));
+    expect(args.sessionId).toBe('abc');
+    expect(args.missingSessionId).toBe(false);
+  });
+  it('flags --session-id= with nothing after the equals sign', () => {
+    expect(parseStatsArgs(argv('--session-id=')).missingSessionId).toBe(true);
+  });
+  it('flags an empty value after --session-id (an unset shell variable)', () => {
+    expect(parseStatsArgs(argv('--session-id', '')).missingSessionId).toBe(true);
+  });
+  it('flags an empty positional argument', () => {
+    expect(parseStatsArgs(argv('')).missingSessionId).toBe(true);
   });
   it('does not read the value of --session-id as a positional', () => {
     const args = parseStatsArgs(argv('--session-id', 'abc'));
@@ -321,6 +337,27 @@ describe('runStatsCommand — arguments that must not fall back to discovery', (
     const r = await runStatsCommand(argv(join(fakeHome, 'missing.jsonl')), undefined, opts());
     expect(r.exitCode).not.toBe(0);
     expect(r.stdout).toBe('');
+  });
+  it('fails on an empty --session-id value instead of discovering another session', async () => {
+    const r = await runStatsCommand(argv('--session-id', ''), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).toBe('');
+  });
+  it('fails on an empty positional instead of discovering another session', async () => {
+    const r = await runStatsCommand(argv(''), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).toBe('');
+  });
+  it('reads --session-id=<path>', async () => {
+    const r = await runStatsCommand(argv(`--session-id=${QWEN}`, '--json'), undefined, opts());
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout).hasCostData).toBe(false);
+  });
+  it('fails when --session-id and a positional path are both given', async () => {
+    const r = await runStatsCommand(argv(QWEN, '--session-id', WITH_USAGE), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('both');
   });
   it('fails on more than one positional argument', async () => {
     const r = await runStatsCommand(argv(QWEN, WITH_USAGE), undefined, opts());

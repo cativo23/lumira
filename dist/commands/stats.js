@@ -50,17 +50,20 @@ export function parseStatsArgs(argv) {
     const positionals = [];
     for (let i = 3; i < argv.length; i++) {
         const arg = argv[i];
-        if (arg === '--session-id') {
-            const next = argv[i + 1];
-            // A missing value — end of argv, or a following flag (`--session-id
-            // --json`) — must not swallow that flag. It is reported to the caller,
-            // which refuses to run rather than fall back to the newest session.
-            if (next === undefined || next.startsWith('-')) {
+        if (arg === '--session-id' || arg.startsWith('--session-id=')) {
+            const inline = arg.startsWith('--session-id=');
+            const value = inline ? arg.slice('--session-id='.length) : argv[i + 1];
+            // A missing value — end of argv, an empty one (an unset shell variable),
+            // or a following flag (`--session-id --json`) — must not swallow that
+            // flag. It is reported to the caller, which refuses to run rather than
+            // fall back to the newest session.
+            if (value === undefined || value === '' || (!inline && value.startsWith('-'))) {
                 missingSessionId = true;
                 continue;
             }
-            flagSessionId = next;
-            i += 1;
+            flagSessionId = value;
+            if (!inline)
+                i += 1;
             continue;
         }
         if (arg === '--no-color') {
@@ -71,6 +74,10 @@ export function parseStatsArgs(argv) {
             json = true;
             continue;
         }
+        if (arg === '') {
+            missingSessionId = true;
+            continue;
+        }
         if (!arg.startsWith('-'))
             positionals.push(arg);
         // Unknown flag — ignored.
@@ -79,7 +86,7 @@ export function parseStatsArgs(argv) {
     const envNoColor = process.env['NO_COLOR'];
     if (typeof envNoColor === 'string' && envNoColor.length > 0)
         noColor = true;
-    return { sessionId, noColor, json, missingSessionId, positionalCount: positionals.length };
+    return { sessionId, noColor, json, missingSessionId, positionalCount: positionals.length, sessionIdFromFlag: flagSessionId !== undefined };
 }
 /** True when the session has no temporal extent and no activity at all. */
 function isEmptySession(stats) {
@@ -323,6 +330,8 @@ _cols, opts = {}) {
     const args = parseStatsArgs(argv);
     if (args.missingSessionId)
         return err('lumira stats: --session-id needs a session id or a transcript path\n');
+    if (args.sessionIdFromFlag && args.positionalCount > 0)
+        return err('lumira stats: give either --session-id or a path, not both\n');
     if (args.positionalCount > 1)
         return err('lumira stats: expected one transcript path or session id\n');
     const cwd = opts.cwd ?? process.cwd();
