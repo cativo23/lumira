@@ -25,8 +25,8 @@ Your job: read the user's current config, translate their natural-language reque
 
 | Field | Type | Allowed values | Notes |
 |---|---|---|---|
-| `preset` | string | `"full"` \| `"balanced"` \| `"minimal"` | Sets `layout` + a bundle of `display.*` defaults |
-| `layout` | string | `"multiline"` \| `"singleline"` \| `"auto"` | Internal render mode. Prefer `preset` |
+| `preset` | string | `"full"` \| `"balanced"` \| `"minimal"` | Sets a default `layout` + a bundle of `display.*` defaults |
+| `layout` | string | `"multiline"` \| `"singleline"` \| `"auto"` | Render mode. Prefer `preset`; an explicit `layout` overrides the one the preset picks |
 | `icons` | string | `"nerd"` \| `"emoji"` \| `"none"` | Default `"nerd"` (requires Nerd Font) |
 | `theme` | string | `"dracula"` \| `"nord"` \| `"tokyo-night"` \| `"catppuccin"` \| `"monokai"` \| `"gruvbox"` \| `"solarized"` | Requires `colors.mode: "truecolor"` to take effect |
 | `style` | string | `"classic"` \| `"powerline"` | Visual style for line 1 |
