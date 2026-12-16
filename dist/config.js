@@ -473,15 +473,25 @@ export function applyPreset(r, preset) {
 }
 export function mergeCliFlags(config, argv) {
     const r = { ...config, display: { ...config.display }, colors: { ...config.colors } };
+    // A preset only turns toggles off or on where it has an opinion, so applying
+    // one over another would leave the first one's toggles behind. Start each
+    // CLI preset from the defaults; the context thresholds are not preset-owned.
+    const applyCliPreset = (target, preset) => {
+        for (const [k, v] of Object.entries(DEFAULT_DISPLAY)) {
+            if (typeof v === 'boolean')
+                target.display[k] = v;
+        }
+        applyPreset(target, preset);
+    };
     if (argv.includes('--gsd'))
         r.gsd = true;
     // Shorthand flags
     if (argv.includes('--minimal'))
-        applyPreset(r, 'minimal');
+        applyCliPreset(r, 'minimal');
     if (argv.includes('--balanced'))
-        applyPreset(r, 'balanced');
+        applyCliPreset(r, 'balanced');
     if (argv.includes('--full'))
-        applyPreset(r, 'full');
+        applyCliPreset(r, 'full');
     if (argv.includes('--powerline'))
         r.style = 'powerline';
     if (argv.includes('--classic'))
@@ -489,7 +499,7 @@ export function mergeCliFlags(config, argv) {
     for (const arg of argv) {
         const presetMatch = arg.match(/^--preset=(full|balanced|minimal)$/);
         if (presetMatch) {
-            applyPreset(r, presetMatch[1]);
+            applyCliPreset(r, presetMatch[1]);
             continue;
         }
         const iconsMatch = arg.match(/^--icons=(nerd|emoji|none)$/);

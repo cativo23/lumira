@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **An explicit `layout` in `config.json` is no longer overwritten by `preset`.** The preset ran after the layout was read and replaced it, so `{"preset": "minimal", "layout": "multiline"}` rendered single-line. The preset now only supplies the default layout.
+- **A preset flag (`--minimal`, `--balanced`, `--full`, `--preset=`) now replaces the preset it overrides.** Applying one over another left the first one's toggles behind, so `--full` on a minimal config still hid most widgets. The flag starts from the default toggles, which also means it overrides toggles set in `config.json`; the context thresholds are kept.
 
 ## [1.25.0] - 2026-12-15
 
