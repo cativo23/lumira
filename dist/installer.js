@@ -111,12 +111,22 @@ export function commandSpeed(command) {
     // node /path/dist/index.js or plugin-cache — version-pinned, may be stale.
     return 2;
 }
+// Does any path in `which -a` / `where` output point somewhere that outlives
+// the current run? `npx lumira install` puts its own cache's `.bin` on PATH, so
+// `lumira` resolves there even with no global install — writing the bare
+// command then leaves a statusline that stops working once the run ends.
+export function hasPersistentLumiraPath(probeOutput) {
+    return probeOutput
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .some(l => l.length > 0 && !/[\\/]_npx[\\/]/.test(l));
+}
 // Is `lumira` resolvable as a global bin on PATH?
 export function defaultHasGlobalBin() {
-    const probe = process.platform === 'win32' ? 'where' : 'which';
+    const [probe, args] = process.platform === 'win32' ? ['where', ['lumira']] : ['which', ['-a', 'lumira']];
     try {
-        execFileSync(probe, ['lumira'], { stdio: 'ignore', timeout: 3000, cwd: homedir() });
-        return true;
+        const out = execFileSync(probe, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, cwd: homedir(), encoding: 'utf8' });
+        return hasPersistentLumiraPath(out);
     }
     catch {
         return false;

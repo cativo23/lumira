@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`lumira stats` no longer shows another session by accident.** The `[path]` in the help text was ignored, and `--session-id` with no value was dropped, so both silently printed the newest session and exited 0. A path now selects that transcript, and a bare `--session-id` or a second path is an error.
 - **`lumira install` keeps the permissions of `settings.json`.** The atomic write always produced a 0600 file, so a 0644 settings file was silently tightened on every install and uninstall. An existing file keeps its mode; a new one is still created private.
 - **`lumira install` no longer overwrites an earlier `settings.json.lumira.bak`.** A second install that replaced a different foreign statusline copied over the first backup, losing the original. The new backup goes to `settings.json.lumira.bak.1`, `.2`, … and the install output names the file.
+- **`npx lumira install` no longer mistakes its own cache for a global install.** npx puts its cache `.bin` on `PATH`, so `which lumira` succeeded and the installer wrote the bare `lumira` command with nothing installed; the statusline then died silently once the run ended. Paths inside an `_npx` directory are ignored, so it falls back to `npx lumira` (or offers the global install).
 
 ## [1.25.0] - 2026-12-15
 

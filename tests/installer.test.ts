@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, symlinkSync, lstatSync, chmodSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PassThrough, Readable, Writable } from 'node:stream';
-import { install, uninstall, commandSpeed, promptYN } from '../src/installer.js';
+import { install, uninstall, commandSpeed, promptYN, defaultHasGlobalBin, hasPersistentLumiraPath } from '../src/installer.js';
 import { createMockStdin, createMockStdout } from './tui/_mock-stdin.js';
 
 describe('commandSpeed', () => {
@@ -21,6 +21,59 @@ describe('commandSpeed', () => {
   ])('ranks %j as speed %i', (cmd, rank) => {
     expect(commandSpeed(cmd as string)).toBe(rank);
   });
+});
+
+describe('hasPersistentLumiraPath', () => {
+  it('rejects an empty result', () => { expect(hasPersistentLumiraPath('')).toBe(false); });
+  it('accepts a global bin', () => { expect(hasPersistentLumiraPath('/usr/local/bin/lumira\n')).toBe(true); });
+  it('rejects the bin npx puts on PATH for the run', () => {
+    expect(hasPersistentLumiraPath('/home/u/.npm/_npx/5b8b495c0830d316/node_modules/.bin/lumira\n')).toBe(false);
+  });
+  it('accepts a global bin listed after the npx one', () => {
+    expect(hasPersistentLumiraPath('/home/u/.npm/_npx/5b8b/node_modules/.bin/lumira\n/usr/local/bin/lumira\n')).toBe(true);
+  });
+  it('rejects the npx bin on Windows', () => {
+    expect(hasPersistentLumiraPath('C:\\Users\\u\\AppData\\Local\\npm-cache\\_npx\\5b8b\\node_modules\\.bin\\lumira.cmd\r\n')).toBe(false);
+  });
+  it('accepts a global bin on Windows', () => {
+    expect(hasPersistentLumiraPath('C:\\Users\\u\\AppData\\Roaming\\npm\\lumira.cmd\r\n')).toBe(true);
+  });
+  it('does not mistake a directory that merely contains _npx in its name', () => {
+    expect(hasPersistentLumiraPath('/opt/my_npx_tools/bin/lumira\n')).toBe(true);
+  });
+});
+
+describe('defaultHasGlobalBin', () => {
+  let dir: string;
+  let savedPath: string | undefined;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'lumira-path-')); savedPath = process.env['PATH']; });
+  afterEach(() => { process.env['PATH'] = savedPath; rmSync(dir, { recursive: true, force: true }); });
+
+  const binDir = (...parts: string[]) => {
+    const d = join(dir, ...parts);
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, 'lumira'), '#!/bin/sh\n');
+    chmodSync(join(d, 'lumira'), 0o755);
+    return d;
+  };
+  const systemPath = ['/usr/bin', '/bin'].filter(p => existsSync(p)).join(delimiter);
+
+  it.skipIf(process.platform === 'win32' || !existsSync('/usr/bin/which') && !existsSync('/bin/which'))(
+    'is false when lumira only resolves inside the npx cache',
+    () => {
+      const npx = binDir('_npx', 'abc123', 'node_modules', '.bin');
+      process.env['PATH'] = [npx, systemPath].join(delimiter);
+      expect(defaultHasGlobalBin()).toBe(false);
+    });
+
+  it.skipIf(process.platform === 'win32' || !existsSync('/usr/bin/which') && !existsSync('/bin/which'))(
+    'is true when a real global bin exists next to the npx one',
+    () => {
+      const npx = binDir('_npx', 'abc123', 'node_modules', '.bin');
+      const global = binDir('global', 'bin');
+      process.env['PATH'] = [npx, global, systemPath].join(delimiter);
+      expect(defaultHasGlobalBin()).toBe(true);
+    });
 });
 
 describe('promptYN', () => {
