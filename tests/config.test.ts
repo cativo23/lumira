@@ -839,33 +839,6 @@ describe('mergeCliFlags', () => {
     expect(r.layout).toBe('singleline');
   });
   it('parses --icons=none', () => { expect(mergeCliFlags(DEFAULT_CONFIG, ['node', 'i', '--icons=none']).icons).toBe('none'); });
-
-  describe('a preset flag replaces the preset it overrides', () => {
-    const minimal = mergeCliFlags(DEFAULT_CONFIG, ['node', 'i', '--minimal']);
-
-    it('--preset=full over a minimal config restores the toggles minimal turned off', () => {
-      const r = mergeCliFlags(minimal, ['node', 'i', '--preset=full']);
-      expect(r.display).toEqual(mergeCliFlags(DEFAULT_CONFIG, ['node', 'i', '--full']).display);
-      expect(r.display.tools).toBe(true);
-    });
-    it('--full over a minimal config restores the toggles minimal turned off', () => {
-      expect(mergeCliFlags(minimal, ['node', 'i', '--full']).display.tokens).toBe(true);
-    });
-    it('--balanced over a minimal config matches --balanced alone', () => {
-      const r = mergeCliFlags(minimal, ['node', 'i', '--balanced']);
-      expect(r.display).toEqual(mergeCliFlags(DEFAULT_CONFIG, ['node', 'i', '--balanced']).display);
-    });
-    it('--minimal over a full config still turns the minimal toggles off', () => {
-      const r = mergeCliFlags(mergeCliFlags(DEFAULT_CONFIG, ['node', 'i', '--full']), ['node', 'i', '--minimal']);
-      expect(r.display.tools).toBe(false);
-    });
-    it('keeps the context thresholds', () => {
-      const base = { ...DEFAULT_CONFIG, display: { ...DEFAULT_CONFIG.display, contextWarningThreshold: 55, contextCriticalThreshold: 75 } };
-      const r = mergeCliFlags(base, ['node', 'i', '--full']);
-      expect(r.display.contextWarningThreshold).toBe(55);
-      expect(r.display.contextCriticalThreshold).toBe(75);
-    });
-  });
 });
 
 describe('saveConfig', () => {

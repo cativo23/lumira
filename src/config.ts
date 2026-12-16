@@ -511,25 +511,16 @@ export function applyPreset(r: HudConfig, preset: NonNullable<HudConfig['preset'
 
 export function mergeCliFlags(config: HudConfig, argv: string[]): HudConfig {
   const r = { ...config, display: { ...config.display }, colors: { ...config.colors } };
-  // A preset only turns toggles off or on where it has an opinion, so applying
-  // one over another would leave the first one's toggles behind. Start each
-  // CLI preset from the defaults; the context thresholds are not preset-owned.
-  const applyCliPreset = (target: HudConfig, preset: NonNullable<HudConfig['preset']>): void => {
-    for (const [k, v] of Object.entries(DEFAULT_DISPLAY)) {
-      if (typeof v === 'boolean') (target.display as unknown as Record<string, boolean>)[k] = v;
-    }
-    applyPreset(target, preset);
-  };
   if (argv.includes('--gsd')) r.gsd = true;
   // Shorthand flags
-  if (argv.includes('--minimal')) applyCliPreset(r, 'minimal');
-  if (argv.includes('--balanced')) applyCliPreset(r, 'balanced');
-  if (argv.includes('--full')) applyCliPreset(r, 'full');
+  if (argv.includes('--minimal')) applyPreset(r, 'minimal');
+  if (argv.includes('--balanced')) applyPreset(r, 'balanced');
+  if (argv.includes('--full')) applyPreset(r, 'full');
   if (argv.includes('--powerline')) r.style = 'powerline';
   if (argv.includes('--classic'))   r.style = 'classic';
   for (const arg of argv) {
     const presetMatch = arg.match(/^--preset=(full|balanced|minimal)$/);
-    if (presetMatch) { applyCliPreset(r, presetMatch[1] as NonNullable<HudConfig['preset']>); continue; }
+    if (presetMatch) { applyPreset(r, presetMatch[1] as NonNullable<HudConfig['preset']>); continue; }
     const iconsMatch = arg.match(/^--icons=(nerd|emoji|none)$/);
     if (iconsMatch) { r.icons = iconsMatch[1] as HudConfig['icons']; continue; }
     // Build the alternation from POWERLINE_STYLE_NAMES so this regex stays
