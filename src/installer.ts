@@ -6,7 +6,7 @@ import { sanitizeTermString } from './normalize.js';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { runWizard } from './installer-wizard.js';
-import { saveConfig, loadConfig, type WizardResult } from './config.js';
+import { saveConfig, loadConfig, presetLayout, type WizardResult } from './config.js';
 import { getBanner, getSubtitle } from './tui/banner.js';
 import { assertWritable, readJsonObject, writeTarget } from './utils/json-file.js';
 import {
@@ -467,6 +467,13 @@ export async function install(opts: InstallerOptions = {}): Promise<string> {
   const finalize = (): string => {
     saveConfig(wizard, configPath);
     lines.push(ok(`Saved config → ${DIM}${configPath}${RST}`));
+    // An explicit `layout` outranks the preset's, and the wizard preview shows
+    // the preset's — say so instead of leaving the mismatch to be discovered.
+    const savedLayout = readJsonObject(configTarget).layout;
+    const presetPicks = presetLayout(wizard.preset);
+    if ((savedLayout === 'multiline' || savedLayout === 'singleline' || savedLayout === 'auto') && savedLayout !== presetPicks) {
+      lines.push(warn(`config.json sets layout "${savedLayout}", which overrides the ${wizard.preset} preset's "${presetPicks}" — remove the layout key to use the preset's`));
+    }
     emitFooter(lines, opts.homeOverride);
     return lines.join('\n') + '\n';
   };

@@ -459,6 +459,10 @@ const PRESET_DEFS = {
         },
     },
 };
+/** The layout a preset picks when `layout` is not set explicitly. */
+export function presetLayout(preset) {
+    return PRESET_DEFS[preset].layout;
+}
 export function applyPreset(r, preset) {
     const def = PRESET_DEFS[preset];
     r.preset = preset;

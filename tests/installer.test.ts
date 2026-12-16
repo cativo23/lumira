@@ -280,6 +280,31 @@ describe('install', () => {
         expect(statSync(settingsPath).mode & 0o777).toBe(expected);
       });
 
+    describe('an explicit layout that overrides the chosen preset', () => {
+      const withConfig = (cfg: unknown) => writeFileSync(configPath, JSON.stringify(cfg));
+
+      it('is called out in the install output', async () => {
+        withConfig({ preset: 'minimal', layout: 'multiline' });
+        const output = await install(baseOpts());
+        expect(output).toContain('layout');
+        expect(output).toContain('multiline');
+        expect(output).toContain('singleline');
+      });
+      it('is left in config.json untouched', async () => {
+        withConfig({ preset: 'minimal', layout: 'multiline' });
+        await install(baseOpts());
+        expect(JSON.parse(readFileSync(configPath, 'utf8')).layout).toBe('multiline');
+      });
+      it('is not mentioned when it matches the preset', async () => {
+        withConfig({ preset: 'minimal', layout: 'singleline' });
+        expect(await install(baseOpts())).not.toContain('overrides');
+      });
+      it('is not mentioned when there is no explicit layout', async () => {
+        withConfig({ preset: 'minimal' });
+        expect(await install(baseOpts())).not.toContain('overrides');
+      });
+    });
+
     it('creates a new settings.json private to the user', async () => {
       await install(baseOpts());
       expect(statSync(settingsPath).mode & 0o777).toBe(0o600);

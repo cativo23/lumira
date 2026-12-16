@@ -6,7 +6,7 @@ import { sanitizeTermString } from './normalize.js';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { runWizard } from './installer-wizard.js';
-import { saveConfig, loadConfig } from './config.js';
+import { saveConfig, loadConfig, presetLayout } from './config.js';
 import { getBanner, getSubtitle } from './tui/banner.js';
 import { assertWritable, readJsonObject, writeTarget } from './utils/json-file.js';
 import { CC_DROPPED_SUBAGENT_STATUSLINE, MIN_CC_MODS, MOD_INSTALL_COMMAND, detectCcVersion, subagentPanel, } from './cc-version.js';
@@ -404,6 +404,13 @@ export async function install(opts = {}) {
     const finalize = () => {
         saveConfig(wizard, configPath);
         lines.push(ok(`Saved config → ${DIM}${configPath}${RST}`));
+        // An explicit `layout` outranks the preset's, and the wizard preview shows
+        // the preset's — say so instead of leaving the mismatch to be discovered.
+        const savedLayout = readJsonObject(configTarget).layout;
+        const presetPicks = presetLayout(wizard.preset);
+        if ((savedLayout === 'multiline' || savedLayout === 'singleline' || savedLayout === 'auto') && savedLayout !== presetPicks) {
+            lines.push(warn(`config.json sets layout "${savedLayout}", which overrides the ${wizard.preset} preset's "${presetPicks}" — remove the layout key to use the preset's`));
+        }
         emitFooter(lines, opts.homeOverride);
         return lines.join('\n') + '\n';
     };
