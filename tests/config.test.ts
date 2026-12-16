@@ -779,6 +779,32 @@ describe('loadConfig', () => {
   });
 });
 
+describe('explicit layout vs preset', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'cc-cfg-layout-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  const write = (cfg: unknown) => writeFileSync(join(dir, 'config.json'), JSON.stringify(cfg));
+
+  it('keeps an explicit layout when a preset is also set', () => {
+    write({ preset: 'minimal', layout: 'multiline' });
+    const c = loadConfig(dir);
+    expect(c.preset).toBe('minimal');
+    expect(c.layout).toBe('multiline');
+  });
+  it('still applies the preset display toggles under an explicit layout', () => {
+    write({ preset: 'minimal', layout: 'multiline' });
+    expect(loadConfig(dir).display.tools).toBe(false);
+  });
+  it('uses the preset layout when layout is absent', () => {
+    write({ preset: 'minimal' });
+    expect(loadConfig(dir).layout).toBe('singleline');
+  });
+  it('uses the preset layout when the explicit layout is invalid', () => {
+    write({ preset: 'minimal', layout: 'sideways' });
+    expect(loadConfig(dir).layout).toBe('singleline');
+  });
+});
+
 describe('mergeCliFlags', () => {
   it('--minimal sets preset and layout', () => {
     const r = mergeCliFlags(DEFAULT_CONFIG, ['node', 'i', '--minimal']);

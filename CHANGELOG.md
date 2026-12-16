@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An explicit `layout` in `config.json` is no longer overwritten by `preset`.** The preset ran after the layout was read and replaced it, so `{"preset": "minimal", "layout": "multiline"}` rendered single-line. The preset now only supplies the default layout.
+
 ## [1.25.0] - 2026-12-15
 
 ### Fixed
