@@ -1,5 +1,5 @@
-import { existsSync, statSync, copyFileSync, fchmodSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { existsSync, statSync, copyFileSync, constants as fsConstants, fchmodSync, unlinkSync, mkdirSync, rmdirSync, renameSync, openSync, writeSync, fsyncSync, closeSync } from 'node:fs';
+import { join, dirname, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { sanitizeTermString } from './normalize.js';
@@ -74,6 +74,22 @@ function writeSettingsAtomic(settings: Record<string, unknown>, settingsPath: st
   } catch (e) {
     try { unlinkSync(tmp); } catch {}
     throw e;
+  }
+}
+
+// Copy `source` to `backupPath`, or to `backupPath.1`, `.2`, … when that name
+// is taken: an earlier backup may hold a statusline that exists nowhere else,
+// and uninstall restores from the plain `.lumira.bak`. `COPYFILE_EXCL` makes
+// the claim atomic. Returns the path written.
+function copyToFreeBackup(source: string, backupPath: string): string {
+  for (let n = 0; ; n++) {
+    const candidate = n === 0 ? backupPath : `${backupPath}.${n}`;
+    try {
+      copyFileSync(source, candidate, fsConstants.COPYFILE_EXCL);
+      return candidate;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
   }
 }
 
@@ -506,8 +522,8 @@ export async function install(opts: InstallerOptions = {}): Promise<string> {
   settings.statusLine = makeStatusLine(resolvedCmd, desiredRefreshInterval ?? existingRefreshInterval);
   await handleAgentPanel({ settings, baseCmd: resolvedCmd, confirm, isTTY: !!stdin?.isTTY, lines, ccVersion: getCcVersion });
   if (backUpForeign) {
-    copyFileSync(settingsPath, backupPath);
-    lines.push(ok(`Backed up existing settings → ${DIM}settings.json.lumira.bak${RST}`));
+    const written = copyToFreeBackup(settingsPath, backupPath);
+    lines.push(ok(`Backed up existing settings → ${DIM}${basename(written)}${RST}`));
   }
   writeSettingsAtomic(settings, settingsPath);
   lines.push(ok(existingIsLumira

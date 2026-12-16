@@ -224,6 +224,27 @@ describe('install', () => {
       expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
     });
 
+    it('does not overwrite an existing backup', async () => {
+      writeFileSync(backupPath, '{"statusLine":{"command":"first-tool"}}');
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'second-tool', padding: 0 } }));
+      const output = await install(baseOpts());
+      expect(readFileSync(backupPath, 'utf8')).toBe('{"statusLine":{"command":"first-tool"}}');
+      const extra = readdirSync(dir).filter(f => f.startsWith('settings.json.lumira.bak.'));
+      expect(extra).toHaveLength(1);
+      expect(JSON.parse(readFileSync(join(dir, extra[0]), 'utf8')).statusLine.command).toBe('second-tool');
+      expect(output).toContain(extra[0]);
+    });
+
+    it('numbers each further backup instead of reusing one', async () => {
+      writeFileSync(backupPath, 'first');
+      writeFileSync(`${backupPath}.1`, 'second');
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'third-tool', padding: 0 } }));
+      await install(baseOpts());
+      expect(readFileSync(backupPath, 'utf8')).toBe('first');
+      expect(readFileSync(`${backupPath}.1`, 'utf8')).toBe('second');
+      expect(JSON.parse(readFileSync(`${backupPath}.2`, 'utf8')).statusLine.command).toBe('third-tool');
+    });
+
     it('aborts and keeps the foreign statusLine when replacement is declined', async () => {
       writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'other-tool', padding: 0 } }));
       const output = await install({ ...baseOpts(), confirm: async () => false });
