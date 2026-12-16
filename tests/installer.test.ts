@@ -285,25 +285,38 @@ describe('install', () => {
       expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
     });
 
-    it('does not overwrite an existing backup', async () => {
+    it('keeps the previous backup instead of overwriting it', async () => {
       writeFileSync(backupPath, '{"statusLine":{"command":"first-tool"}}');
       writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'second-tool', padding: 0 } }));
       const output = await install(baseOpts());
-      expect(readFileSync(backupPath, 'utf8')).toBe('{"statusLine":{"command":"first-tool"}}');
-      const extra = readdirSync(dir).filter(f => f.startsWith('settings.json.lumira.bak.'));
-      expect(extra).toHaveLength(1);
-      expect(JSON.parse(readFileSync(join(dir, extra[0]), 'utf8')).statusLine.command).toBe('second-tool');
-      expect(output).toContain(extra[0]);
+      expect(JSON.parse(readFileSync(backupPath, 'utf8')).statusLine.command).toBe('second-tool');
+      expect(readFileSync(`${backupPath}.1`, 'utf8')).toBe('{"statusLine":{"command":"first-tool"}}');
+      expect(output).toContain('settings.json.lumira.bak.1');
     });
 
-    it('numbers each further backup instead of reusing one', async () => {
+    it('numbers each further rotated backup instead of reusing a name', async () => {
       writeFileSync(backupPath, 'first');
-      writeFileSync(`${backupPath}.1`, 'second');
+      writeFileSync(`${backupPath}.1`, 'older');
       writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'third-tool', padding: 0 } }));
       await install(baseOpts());
-      expect(readFileSync(backupPath, 'utf8')).toBe('first');
-      expect(readFileSync(`${backupPath}.1`, 'utf8')).toBe('second');
-      expect(JSON.parse(readFileSync(`${backupPath}.2`, 'utf8')).statusLine.command).toBe('third-tool');
+      expect(JSON.parse(readFileSync(backupPath, 'utf8')).statusLine.command).toBe('third-tool');
+      expect(readFileSync(`${backupPath}.1`, 'utf8')).toBe('older');
+      expect(readFileSync(`${backupPath}.2`, 'utf8')).toBe('first');
+    });
+
+    it('uninstall restores the statusline the latest install replaced, not an older one', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-a', padding: 0 } }));
+      await install(baseOpts());
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-b', padding: 0 } }));
+      await install(baseOpts());
+      uninstall({ settingsPath, homeOverride: dir });
+      expect(JSON.parse(readFileSync(settingsPath, 'utf8')).statusLine.command).toBe('tool-b');
+    });
+
+    it('says nothing about a rotated backup when there was none to rotate', async () => {
+      writeFileSync(settingsPath, JSON.stringify({ statusLine: { type: 'command', command: 'tool-a', padding: 0 } }));
+      const output = await install(baseOpts());
+      expect(output).not.toContain('.bak.');
     });
 
     it('aborts and keeps the foreign statusLine when replacement is declined', async () => {
