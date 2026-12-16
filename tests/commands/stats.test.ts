@@ -97,6 +97,30 @@ describe('parseStatsArgs', () => {
     expect(args.sessionId).toBeUndefined();
     expect(args.json).toBe(true);
   });
+
+  it('flags a --session-id that has no value, before another flag', () => {
+    expect(parseStatsArgs(argv('--session-id', '--json')).missingSessionId).toBe(true);
+  });
+  it('flags a --session-id that has no value, at the end', () => {
+    expect(parseStatsArgs(argv('--json', '--session-id')).missingSessionId).toBe(true);
+  });
+  it('does not flag a --session-id that has a value', () => {
+    expect(parseStatsArgs(argv('--session-id', 'abc')).missingSessionId).toBe(false);
+  });
+  it('reads a positional argument as the session path', () => {
+    expect(parseStatsArgs(argv('/some/where/s.jsonl', '--json')).sessionId).toBe('/some/where/s.jsonl');
+  });
+  it('reads a positional argument that comes after the flags', () => {
+    expect(parseStatsArgs(argv('--json', '/some/where/s.jsonl')).sessionId).toBe('/some/where/s.jsonl');
+  });
+  it('lets --session-id win over a positional argument', () => {
+    expect(parseStatsArgs(argv('/a.jsonl', '--session-id', 'abc')).sessionId).toBe('abc');
+  });
+  it('does not read the value of --session-id as a positional', () => {
+    const args = parseStatsArgs(argv('--session-id', 'abc'));
+    expect(args.sessionId).toBe('abc');
+    expect(args.positionalCount).toBe(0);
+  });
 });
 
 describe('formatStatsOutput', () => {
@@ -266,6 +290,45 @@ describe('runStatsCommand', () => {
  * already covered by LUMIRA_ALLOWED_ROOTS, so discovered paths pass the
  * parser's allow-list check.
  */
+describe('runStatsCommand — arguments that must not fall back to discovery', () => {
+  let fakeHome: string;
+  beforeEach(() => {
+    fakeHome = mkdtempSync(join(tmpdir(), 'lumira-stats-args-'));
+    const dir = join(fakeHome, '.claude', 'projects', '-some-project');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'other-session.jsonl'), readFileSync(WITH_USAGE));
+  });
+  afterEach(() => { rmSync(fakeHome, { recursive: true, force: true }); });
+  const opts = () => ({ cwd: '/some/project', homeDir: fakeHome });
+
+  it('fails instead of showing another session when --session-id has no value', async () => {
+    const r = await runStatsCommand(argv('--session-id'), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('--session-id');
+  });
+  it('fails when --session-id is followed by another flag', async () => {
+    const r = await runStatsCommand(argv('--session-id', '--json'), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).toBe('');
+  });
+  it('reads the transcript named by a positional path', async () => {
+    const r = await runStatsCommand(argv(QWEN, '--json'), undefined, opts());
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.stdout).hasCostData).toBe(false);
+  });
+  it('fails on a positional path that does not exist instead of discovering another session', async () => {
+    const r = await runStatsCommand(argv(join(fakeHome, 'missing.jsonl')), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).toBe('');
+  });
+  it('fails on more than one positional argument', async () => {
+    const r = await runStatsCommand(argv(QWEN, WITH_USAGE), undefined, opts());
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stderr).toContain('one');
+  });
+});
+
 describe('runStatsCommand — auto-discovery', () => {
   let fakeHome: string;
   let projectsRoot: string;

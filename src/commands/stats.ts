@@ -33,6 +33,10 @@ export interface StatsArgs {
   sessionId?: string;
   noColor: boolean;
   json: boolean;
+  /** `--session-id` was given without a value. */
+  missingSessionId: boolean;
+  /** Non-flag arguments other than the value of `--session-id`. */
+  positionalCount: number;
 }
 
 /**
@@ -70,31 +74,35 @@ export interface StatsCommandOpts {
  */
 export function parseStatsArgs(argv: string[]): StatsArgs {
   let sessionId: string | undefined;
+  let flagSessionId: string | undefined;
+  let missingSessionId = false;
   let noColor = false;
   let json = false;
+  const positionals: string[] = [];
 
   for (let i = 3; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--session-id' && i + 1 < argv.length) {
+    if (arg === '--session-id') {
       const next = argv[i + 1];
-      // Guard: if the "value" begins with `-`, the user almost certainly
-      // forgot to pass a value (e.g. `--session-id --json`). Consuming it
-      // would silently swallow the next flag — so skip without advancing
-      // and let the loop reprocess `--json` on its own.
-      if (next.startsWith('-')) continue;
-      sessionId = next;
+      // A missing value — end of argv, or a following flag (`--session-id
+      // --json`) — must not swallow that flag. It is reported to the caller,
+      // which refuses to run rather than fall back to the newest session.
+      if (next === undefined || next.startsWith('-')) { missingSessionId = true; continue; }
+      flagSessionId = next;
       i += 1;
       continue;
     }
     if (arg === '--no-color') { noColor = true; continue; }
     if (arg === '--json') { json = true; continue; }
+    if (!arg.startsWith('-')) positionals.push(arg);
     // Unknown flag — ignored.
   }
+  sessionId = flagSessionId ?? positionals[0];
 
   const envNoColor = process.env['NO_COLOR'];
   if (typeof envNoColor === 'string' && envNoColor.length > 0) noColor = true;
 
-  return { sessionId, noColor, json };
+  return { sessionId, noColor, json, missingSessionId, positionalCount: positionals.length };
 }
 
 /** True when the session has no temporal extent and no activity at all. */
@@ -345,6 +353,8 @@ export async function runStatsCommand(
   opts: StatsCommandOpts = {},
 ): Promise<StatsCommandResult> {
   const args = parseStatsArgs(argv);
+  if (args.missingSessionId) return err('lumira stats: --session-id needs a session id or a transcript path\n');
+  if (args.positionalCount > 1) return err('lumira stats: expected one transcript path or session id\n');
   const cwd = opts.cwd ?? process.cwd();
   const homeDir = opts.homeDir ?? homedir();
   const projectsRoot = join(homeDir, '.claude', 'projects');
